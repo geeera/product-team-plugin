@@ -543,6 +543,181 @@ def pr_link_refusal(exc: ConsoleError) -> Optional[str]:
     return None
 
 
+# Console-driven orchestration (team-console ADR 0010, `@shared/contracts` orchestration.ts): a run is a chain of
+# `orchestrate` step jobs; a step mints `task` children of itself through `…/jobs/:id/children`.
+TASK_ROLES = ("dev", "dev-light", "dev-heavy")
+CHILD_BASES = ("dev", "stage", "main")
+CHILD_BRANCH_PREFIXES = ("feature", "fix", "hotfix", "chore")
+STEP_NEXTS = ("children", "review", "owner", "done")
+ORCHESTRATE_MAX_STEPS = 20  # owner decision 2026-11-26, the console's constant
+JOB_ITEMS_MAX = 100
+JOB_STATES = ("queued", "claimed", "running", "finished", "failed", "lost", "cancelled")
+LIVE_JOB_STATES = ("queued", "claimed", "running")
+_ULID = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+PREVIOUS_STEP_PAGES = 3  # the per-job read budget (#537) is small: a previous step is never far back
+
+
+def is_ulid(value: Any) -> bool:
+    return isinstance(value, str) and bool(_ULID.match(value))
+
+
+def job_id(environ: Optional[Mapping[str, str]] = None) -> str:
+    """This job's id: TC_JOB_ID, which the runner sets for every job (ADR 0010 decision 6). An identifier, not a
+    credential, but it names a path segment, so it must be a ULID."""
+    value = (os.environ if environ is None else environ).get("TC_JOB_ID", "").strip()
+    if not value:
+        raise ConsoleError("TC_JOB_ID is not set: run this inside a console job (a runner too old to set it cannot "
+                           "run `orchestrate` or `task` jobs)", type="config-missing", field="TC_JOB_ID")
+    if not _ULID.match(value):
+        raise ConsoleError("TC_JOB_ID is not a job id (a 26-character ULID)", type="config-invalid", field="TC_JOB_ID")
+    return value
+
+
+def _is_items(value: Any) -> bool:
+    return isinstance(value, list) and all(_is_number(n) for n in value)
+
+
+def job_entry(dto: Any) -> Dict[str, Any]:
+    """A JobDto as the scripts print it: enums, ids and numbers only. `result.summary` is a model's text and stays
+    out; `result.metrics.next` and `.reason` are kept only as known values (`next`) or short slugs (`reason`)."""
+    if not isinstance(dto, dict) or not is_ulid(dto.get("id")) or not isinstance(dto.get("kind"), str) \
+            or not isinstance(dto.get("role"), str) or dto.get("state") not in JOB_STATES \
+            or not _is_items(dto.get("items")):
+        raise ConsoleError("a job in the answer has no id, kind, role, state or item list", type="unexpected-answer")
+    result = dto.get("result") if isinstance(dto.get("result"), dict) else {}
+    metrics = result.get("metrics") if isinstance(result.get("metrics"), dict) else {}
+    reason = metrics.get("reason") if isinstance(metrics.get("reason"), str) else result.get("reason")
+    return {"id": dto["id"], "kind": dto["kind"], "role": dto["role"], "state": dto["state"],
+            "items": list(dto["items"]), "requested_by": text_of(dto, "requestedBy"),
+            "created_at": text_of(dto, "createdAt"), "finished_at": text_of(dto, "finishedAt"),
+            "next": metrics.get("next") if metrics.get("next") in STEP_NEXTS else None,
+            "reason": reason if isinstance(reason, str) and re.fullmatch(r"[a-z0-9-]{1,64}", reason) else None}
+
+
+def job_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A task child's `{base, branchPrefix, pr, run}` when the JobDto carries `payload`, else None: the console at
+    the lock does not put it on JobDto yet, so callers fall back to what `backlog next` derives (skills/task)."""
+    payload = dto.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    pr = payload.get("pr")
+    return {"base": payload.get("base") if payload.get("base") in CHILD_BASES else None,
+            "branch_prefix": payload.get("branchPrefix") if payload.get("branchPrefix") in CHILD_BRANCH_PREFIXES
+            else None,
+            "pr": pr if _is_number(pr) else None,
+            "run": payload.get("run") if is_ulid(payload.get("run")) else None}
+
+
+def job(job_id_: str) -> Dict[str, Any]:
+    """`GET …/jobs/:id`: the raw JobDto, its shape checked by `job_entry`."""
+    dto, _ = request("GET", project_path("jobs", job_id_))
+    job_entry(dto)
+    return dto
+
+
+def orchestration() -> Dict[str, Any]:
+    """`GET …/orchestration`, the OrchestrationDto: runId, steps, state, liveStepId, children counts."""
+    dto, _ = request("GET", project_path("orchestration"))
+    dto = _object(dto, "orchestration")
+    counts = dto.get("children")
+    if dto.get("runId") is not None and not is_ulid(dto.get("runId")) or not isinstance(dto.get("steps"), int) \
+            or dto.get("state") not in ("idle", "running", "waiting-owner", "stopping") \
+            or not isinstance(counts, dict) or not all(isinstance(counts.get(k), int) for k in
+                                                      ("queued", "running", "finished", "failed")):
+        raise ConsoleError("GET orchestration: the answer is not a run state", type="unexpected-answer")
+    return dto
+
+
+def _job_pages(path: str, start: Optional[str] = None, **query: Any) -> Iterator[List[Dict[str, Any]]]:
+    """Pages of a job list (`{jobs, nextCursor}`, the cursor a job id), from `after=start` when given."""
+    seen: Set[str] = set()
+    after = start
+    for _ in range(10_000):
+        dto, _ = request("GET", join_path(*path.split("/"), **dict(query, after=after)))
+        rows = _object(dto, path).get("jobs")
+        if not isinstance(rows, list):
+            raise ConsoleError(f"GET {path}: the answer has no 'jobs' list", type="unexpected-answer")
+        yield rows
+        cursor = dto.get("nextCursor")
+        if cursor is None:
+            return
+        if not is_ulid(cursor) or cursor in seen:
+            raise ConsoleError(f"GET {path}: the next cursor does not advance", type="unexpected-answer")
+        seen.add(cursor)
+        after = cursor
+    raise ConsoleError(f"GET {path}: more than 10000 pages", type="unexpected-answer")
+
+
+def children(parent: str, state: Optional[str] = None) -> List[Dict[str, Any]]:
+    """`GET …/jobs/:id/children`, oldest first, every page."""
+    if state is not None and state not in JOB_STATES:
+        raise ConsoleError(f"unknown job state {state!r}", type="input-invalid", field="state")
+    path = f"projects/{config().project}/jobs/{parent}/children"
+    return [row for rows in _job_pages(path, state=state) for row in rows]
+
+
+def previous_step(own: str) -> Optional[Dict[str, Any]]:
+    """The `orchestrate` job created last before `own` in the project (`GET …/jobs` is newest first, `after` an id),
+    or None. Callers ask only when the run has had more than one step: one orchestrator is live per project (ADR
+    0010 decision 3), so the step before this one of the run is the newest older `orchestrate` job."""
+    pages = _job_pages(f"projects/{config().project}/jobs", start=own, limit=PAGE_LIMIT)
+    for _, rows in zip(range(PREVIOUS_STEP_PAGES), pages):  # range first: no page past the budget is read
+        for row in rows:
+            if isinstance(row, dict) and row.get("kind") == "orchestrate":
+                job_entry(row)
+                return row
+    return None
+
+
+def check_child_input(role: str, items: List[int], base: str, branch_prefix: str, pr: Optional[int]) -> None:
+    """What `checkCreateChildJobInput` accepts, refused here before any request (enums and numbers only)."""
+    if role not in TASK_ROLES:
+        raise ConsoleError(f"--role must be one of {', '.join(TASK_ROLES)}", type="input-invalid", field="role")
+    if not items or len(items) > JOB_ITEMS_MAX or not all(_is_number(n) for n in items):
+        raise ConsoleError(f"1 to {JOB_ITEMS_MAX} item numbers", type="input-invalid", field="items")
+    if base not in CHILD_BASES:
+        raise ConsoleError(f"--base must be one of {', '.join(CHILD_BASES)}", type="input-invalid", field="base")
+    if branch_prefix not in CHILD_BRANCH_PREFIXES:
+        raise ConsoleError(f"--branch-prefix must be one of {', '.join(CHILD_BRANCH_PREFIXES)}",
+                           type="input-invalid", field="branchPrefix")
+    if pr is not None and not _is_number(pr):
+        raise ConsoleError("--pr must be a pull request number", type="input-invalid", field="pr")
+
+
+def create_children(parent: str, role: str, items: List[int], base: str, branch_prefix: str,
+                    pr: Optional[int]) -> List[Dict[str, Any]]:
+    """`POST …/jobs/:id/children`: one `task` job per item, all or none; the created JobDtos."""
+    check_child_input(role, items, base, branch_prefix, pr)
+    dto, _ = request("POST", project_path("jobs", parent, "children"),
+                     {"role": role, "items": items, "base": base, "branchPrefix": branch_prefix, "pr": pr})
+    rows = _object(dto, "children").get("jobs")
+    if not isinstance(rows, list):
+        raise ConsoleError("POST children: the answer has no 'jobs' list", type="unexpected-answer")
+    for row in rows:
+        job_entry(row)
+    return rows
+
+
+def child_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused `…/jobs/:id/children` call means for the step that sent it; None for any other error."""
+    if exc.status == 403 and exc.type == "child-role":
+        return (f"only the orchestrator job mints children; this job is {exc.reason or 'another role'} "
+                "(child-role): a task never dispatches")
+    if exc.status == 403 and exc.type == "child-parent-not-live":
+        return ("this step is no longer a claimed or running orchestrator job (child-parent-not-live): it was "
+                "stopped or cancelled, so end the step without dispatching")
+    if exc.status == 404 and exc.type == "child-not-own-job":
+        return "a step mints children of itself only (child-not-own-job): TC_JOB_ID is not this job's id"
+    if exc.status == 409 and exc.type == "job-exists":
+        return "the item already has a live task job (job-exists): nothing to dispatch, it is being worked on"
+    if exc.status == 409 and exc.type == "role-disabled":
+        return ("the owner switched this developer role off in the console's team config (role-disabled): "
+                "`backlog next` folds such tiers to dev; run it again")
+    if exc.status == 422 and exc.type == "child-job-invalid":
+        return f"the console refused the child ({exc.field or 'body'}): {exc.detail}"
+    return None
+
+
 def instant(value: Any) -> datetime:
     """A console timestamp (`2026-11-12T10:00:00.000Z`) as an aware datetime; the epoch when it is not one."""
     try:

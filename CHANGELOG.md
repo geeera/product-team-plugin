@@ -18,7 +18,8 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   [--previous]`; the console's refusals (`child-role`, `child-parent-not-live`, `child-not-own-job`, `job-exists`,
   `role-disabled`, `child-job-invalid`) are one explained line with exit 1, a missing or malformed `TC_JOB_ID`
   too. `backlog next`'s `team_config` gains `language`. `reference/run-protocol.md` has a *Headless step*
-  section. Needs the slice-1a runner PR (`TC_JOB_ID` in the job env, the Agent tool off, `next` read into
+  section; `tests/contract/run-local.sh` a console-run section (Start → step → child → PR link → Stop on
+  `wrangler dev`, the runner's claim stood in for with SQL, `TC_CHECKOUT`). Needs the slice-1a runner PR (`TC_JOB_ID` in the job env, the Agent tool off, `next` read into
   `metrics.next`), which is not on team-console `dev` yet.
 - **Chore: bump `tests/contract/console.lock` to team-console `28d7ef77` (#1046/#1047/#1048).** Re-vendored
   `tests/contract/fixtures/tracker` (new `children.*`, `orchestration.*`, `cancel.*`; the rest reformatted by

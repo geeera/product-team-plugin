@@ -710,14 +710,16 @@ def cmd_dispatch(args) -> None:
 def cmd_children(args) -> None:
     own = console.job_id()
     parent: Optional[str] = own
+    step = None
     if args.previous:
         run = console.orchestration()
         # Step 1 of a run has no step before it; an older `orchestrate` job then belongs to another run.
         previous = console.previous_step(own) if run.get("runId") and (run.get("steps") or 0) > 1 else None
         parent = previous["id"] if previous else None
+        step = console.job_entry(previous) if previous else None
     jobs = [console.job_entry(row) for row in console.children(parent, args.state)] if parent else []
     counts = {state: sum(1 for j in jobs if j["state"] == state) for state in console.JOB_STATES}
-    out({"parent": parent, "previous": bool(args.previous), "jobs": jobs,
+    out({"parent": parent, "previous": bool(args.previous), "step": step, "jobs": jobs,
          "counts": {k: v for k, v in counts.items() if v},
          "live": sum(1 for j in jobs if j["state"] in console.LIVE_JOB_STATES)})
 

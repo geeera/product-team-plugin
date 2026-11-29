@@ -305,24 +305,31 @@ def request(method: str, path: str, body: Any = None, *, etag: Optional[str] = N
                                                           f"{budget:g} s (PT_HTTP_DEADLINE)", type="timeout"))
 
 
-def pages(path: str, member: str) -> Iterator[Dict[str, Any]]:
-    """Each page of a cursor-paged list (`?after=<next>&limit=100`), in the order the console returns them; every
-    page is an object with a `member` list of objects. The cursor is the last row's item number in queue order, so
-    it need not grow; one that repeats would loop and is an error, as is one that is not an item number."""
-    seen: Set[int] = set()
-    after: Optional[int] = None
+def _item_cursor(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def pages(path: str, member: str, *, cursor_member: str = "next", is_cursor: Callable[[Any], bool] = _item_cursor,
+          start: Any = None, limit: Optional[int] = PAGE_LIMIT) -> Iterator[Dict[str, Any]]:
+    """Each page of a cursor-paged list (`?after=<cursor>&limit=100`), in the order the console returns them; every
+    page is an object with a `member` list of objects. Item lists page by `next`, the last row's item number in queue
+    order (so it need not grow); job lists by `nextCursor`, a job id, from `after=start`. A cursor that repeats would
+    loop and is an error, as is one `is_cursor` does not accept."""
+    seen: Set[Any] = set()
+    after = start
     joiner = "&" if "?" in path else "?"
     for _ in range(10_000):  # a cursor that never ends is a console bug, not a reason to loop forever
-        query = urllib.parse.urlencode([("limit", PAGE_LIMIT)] + ([("after", after)] if after is not None else []))
-        page, _ = request("GET", f"{path}{joiner}{query}")
+        query = urllib.parse.urlencode(([("limit", limit)] if limit is not None else [])
+                                       + ([("after", after)] if after is not None else []))
+        page, _ = request("GET", f"{path}{joiner}{query}" if query else path)
         if not isinstance(page, dict) or not isinstance(page.get(member), list) \
                 or not all(isinstance(row, dict) for row in page[member]):
             raise ConsoleError(f"GET {path}: the answer has no {member!r} list of objects", type="unexpected-answer")
         yield page
-        cursor = page.get("next")
+        cursor = page.get(cursor_member)
         if cursor is None:
             return
-        if not isinstance(cursor, int) or isinstance(cursor, bool) or cursor < 1 or cursor in seen:
+        if not is_cursor(cursor) or cursor in seen:
             raise ConsoleError(f"GET {path}: the next cursor {cursor!r} does not advance", type="unexpected-answer")
         seen.add(cursor)
         after = cursor
@@ -591,7 +598,8 @@ def job_entry(dto: Any) -> Dict[str, Any]:
             "items": list(dto["items"]), "requested_by": text_of(dto, "requestedBy"),
             "created_at": text_of(dto, "createdAt"), "finished_at": text_of(dto, "finishedAt"),
             "next": metrics.get("next") if metrics.get("next") in STEP_NEXTS else None,
-            "reason": reason if isinstance(reason, str) and re.fullmatch(r"[a-z0-9-]{1,64}", reason) else None}
+            "reason": reason if isinstance(reason, str) and re.fullmatch(r"[a-z0-9-]{1,64}", reason) else None,
+            **({"review": review_payload(dto)} if dto["kind"] == "review" else {})}
 
 
 def job_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -628,40 +636,25 @@ def orchestration() -> Dict[str, Any]:
     return dto
 
 
-def _job_pages(path: str, start: Optional[str] = None, **query: Any) -> Iterator[List[Dict[str, Any]]]:
-    """Pages of a job list (`{jobs, nextCursor}`, the cursor a job id), from `after=start` when given."""
-    seen: Set[str] = set()
-    after = start
-    for _ in range(10_000):
-        dto, _ = request("GET", join_path(*path.split("/"), **dict(query, after=after)))
-        rows = _object(dto, path).get("jobs")
-        if not isinstance(rows, list):
-            raise ConsoleError(f"GET {path}: the answer has no 'jobs' list", type="unexpected-answer")
-        yield rows
-        cursor = dto.get("nextCursor")
-        if cursor is None:
-            return
-        if not is_ulid(cursor) or cursor in seen:
-            raise ConsoleError(f"GET {path}: the next cursor does not advance", type="unexpected-answer")
-        seen.add(cursor)
-        after = cursor
-    raise ConsoleError(f"GET {path}: more than 10000 pages", type="unexpected-answer")
+def _job_pages(path: str, start: Optional[str] = None, limit: Optional[int] = None) -> Iterator[List[Dict[str, Any]]]:
+    """The `jobs` rows of each page of a job list (`{jobs, nextCursor}`): `pages()` with a job-id cursor."""
+    for page in pages(path, "jobs", cursor_member="nextCursor", is_cursor=is_ulid, start=start, limit=limit):
+        yield page["jobs"]
 
 
 def children(parent: str, state: Optional[str] = None) -> List[Dict[str, Any]]:
     """`GET …/jobs/:id/children`, oldest first, every page."""
     if state is not None and state not in JOB_STATES:
         raise ConsoleError(f"unknown job state {state!r}", type="input-invalid", field="state")
-    path = f"projects/{config().project}/jobs/{parent}/children"
-    return [row for rows in _job_pages(path, state=state) for row in rows]
+    return [row for rows in _job_pages(project_path("jobs", parent, "children", state=state)) for row in rows]
 
 
 def previous_step(own: str) -> Optional[Dict[str, Any]]:
     """The `orchestrate` job created last before `own` in the project (`GET …/jobs` is newest first, `after` an id),
     or None. Callers ask only when the run has had more than one step: one orchestrator is live per project (ADR
     0010 decision 3), so the step before this one of the run is the newest older `orchestrate` job."""
-    pages = _job_pages(f"projects/{config().project}/jobs", start=own, limit=PAGE_LIMIT)
-    for _, rows in zip(range(PREVIOUS_STEP_PAGES), pages):  # range first: no page past the budget is read
+    listed = _job_pages(project_path("jobs"), start=own, limit=PAGE_LIMIT)
+    for _, rows in zip(range(PREVIOUS_STEP_PAGES), listed):  # range first: no page past the budget is read
         for row in rows:
             if isinstance(row, dict) and row.get("kind") == "orchestrate":
                 job_entry(row)
@@ -715,6 +708,89 @@ def child_refusal(exc: ConsoleError) -> Optional[str]:
                 "`backlog next` folds such tiers to dev; run it again")
     if exc.status == 422 and exc.type == "child-job-invalid":
         return f"the console refused the child ({exc.field or 'body'}): {exc.detail}"
+    return None
+
+
+# Review jobs (team-console #612, `@shared/contracts` job.ts): the orchestrator asks for one `review` job per role on
+# a pull request; the console binds each to the head SHA it holds, never to one the request names.
+REVIEW_ROLES = ("qa", "reviewer", "security")
+REVIEW_NOTE_MAX_LENGTH = 1000
+_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def is_sha(value: Any) -> bool:
+    return isinstance(value, str) and bool(_SHA.match(value))
+
+
+def check_review_input(pr: Any, roles: List[str], note: Optional[str]) -> None:
+    """What `checkRequestReviewsInput` accepts, refused here before any request."""
+    if not _is_number(pr):
+        raise ConsoleError("the pull request is named by its number", type="input-invalid", field="number")
+    if not roles or len(roles) > len(REVIEW_ROLES) or not all(r in REVIEW_ROLES for r in roles) \
+            or len(set(roles)) != len(roles):
+        raise ConsoleError(f"roles must be distinct roles of {', '.join(REVIEW_ROLES)}", type="input-invalid",
+                           field="roles")
+    if note is not None and (not note.strip() or len(note) > REVIEW_NOTE_MAX_LENGTH):
+        raise ConsoleError(f"--note is 1 to {REVIEW_NOTE_MAX_LENGTH} characters, not blank", type="input-invalid",
+                           field="note")
+
+
+def request_reviews(pr: int, roles: List[str], note: Optional[str] = None) -> Dict[str, Any]:
+    """`POST …/prs/:number/reviews` (#612) → {number, head_sha, jobs}: the review jobs of these roles on the head the
+    console holds, the live ones a repeat answers included. Only the orchestrator job may ask (the route matrix)."""
+    check_review_input(pr, roles, note)
+    dto, _ = request("POST", project_path("prs", pr, "reviews"),
+                     {"roles": roles, **({} if note is None else {"note": note})})
+    dto = _object(dto, f"reviews of pull request {pr}")
+    rows = dto.get("jobs")
+    if dto.get("number") != pr or not is_sha(dto.get("headSha")) or not isinstance(rows, list):
+        raise ConsoleError(f"POST prs/{pr}/reviews: the answer does not name pull request {pr}, its head and jobs",
+                           type="unexpected-answer")
+    jobs = [job_entry(row) for row in rows]
+    if any(j["kind"] != "review" or j["role"] not in REVIEW_ROLES for j in jobs):
+        raise ConsoleError(f"POST prs/{pr}/reviews: a job in the answer is not a review job",
+                           type="unexpected-answer")
+    return {"number": pr, "head_sha": dto["headSha"], "jobs": jobs}
+
+
+def review_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A review job's `{pr, head_sha, role}` when the JobDto carries `payload` and every value is well formed, else
+    None: the console at the lock does not put the payload on JobDto yet (skills/review has the fallback). A payload
+    naming another role than the job's own is not this job's."""
+    payload = dto.get("payload")
+    if dto.get("kind") != "review" or not isinstance(payload, dict):
+        return None
+    pr, head_sha, role = payload.get("pr"), payload.get("head_sha"), payload.get("role")
+    if not _is_number(pr) or not is_sha(head_sha) or role not in REVIEW_ROLES or role != dto.get("role"):
+        return None
+    return {"pr": pr, "head_sha": head_sha, "role": role}
+
+
+def review_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused `…/prs/:number/reviews` call means for the step that sent it; None for any other error."""
+    if exc.status == 403 and exc.type == "review-request-role":
+        return (f"only the orchestrator job requests reviews; this job is {exc.reason or 'another role'} "
+                "(review-request-role)")
+    if exc.status == 403 and exc.type == "review-lineage":
+        return ("this step is no longer a claimed or running orchestrator job (review-lineage): it was stopped or "
+                "cancelled, so end the step without requesting reviews")
+    if exc.status == 404 and exc.type == "pull-request-not-found":
+        return ("the console holds no such pull request (pull-request-not-found): its webhook has not synced it "
+                "yet; a later step asks again")
+    if exc.status == 409 and exc.type == "pull-request-not-open":
+        return "the pull request is merged or closed (pull-request-not-open): nothing to review"
+    if exc.status == 409 and exc.type == "job-exists":
+        return ("a review of this head by one of these roles was requested at the same time (job-exists): rerun "
+                "the same request once to read it")
+    if exc.status == 422 and exc.type == "access-source-hosted":
+        return ("the project runs on GitHub Actions under a subscription access source (access-source-hosted): "
+                "the owner switches the access source to an API key in the console")
+    if exc.status == 400 and exc.type == "pull-request-number":
+        return "the console does not read this as a pull request number (pull-request-number)"
+    if exc.status == 422 and exc.type == "review-request-invalid":
+        return f"the console refused the request ({exc.field or 'body'}): {exc.detail}"
+    if exc.status == 422 and exc.type == "body-secret":
+        return f"the note carries a secret ({exc.kind or 'credential'}): remove it — a note never stores a credential"
     return None
 
 

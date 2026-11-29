@@ -58,6 +58,8 @@ Console-driven orchestration (team-console ADR 0010; TC_JOB_ID names this job, t
                  only way to start a developer. --pr (one item only) names the PR a rework continues on
   backlog children [--state S] [--previous]      this step's children (`GET …/jobs/$TC_JOB_ID/children`), or with
                                                  --previous the children of the run's step before this one
+                                                 (`first_step`: there is none; `previous_found` false on a later
+                                                 step: it is past the read budget, its children are unknown)
 """
 from __future__ import annotations
 
@@ -711,15 +713,20 @@ def cmd_children(args) -> None:
     own = console.job_id()
     parent: Optional[str] = own
     step = None
+    first_step = previous_found = None
     if args.previous:
         run = console.orchestration()
         # Step 1 of a run has no step before it; an older `orchestrate` job then belongs to another run.
-        previous = console.previous_step(own) if run.get("runId") and (run.get("steps") or 0) > 1 else None
+        first_step = not (run.get("runId") and (run.get("steps") or 0) > 1)
+        previous = None if first_step else console.previous_step(own)
+        # Not first and not found: the step before is past the read budget, so its children and `next` are unknown.
+        previous_found = previous is not None
         parent = previous["id"] if previous else None
         step = console.job_entry(previous) if previous else None
     jobs = [console.job_entry(row) for row in console.children(parent, args.state)] if parent else []
     counts = {state: sum(1 for j in jobs if j["state"] == state) for state in console.JOB_STATES}
-    out({"parent": parent, "previous": bool(args.previous), "step": step, "jobs": jobs,
+    out({"parent": parent, "previous": bool(args.previous), "first_step": first_step,
+         "previous_found": previous_found, "step": step, "jobs": jobs,
          "counts": {k: v for k, v in counts.items() if v},
          "live": sum(1 for j in jobs if j["state"] in console.LIVE_JOB_STATES)})
 

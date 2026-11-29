@@ -3,10 +3,10 @@
 
   github-mock.py PORT REPO NUMBER HEAD_REF HEAD_SHA
 
-Serves `PT_GITHUB_API=http://127.0.0.1:PORT`: the pull request (open, clean, base `dev`), its files (one README
-change: no security path), green CI on the head, no project.yml on the base, its reviews (a `pr review` POST is
-stored and listed), the merge PUT (the PR is merged after it) and the branch DELETE. Test-only: no auth is
-checked, state lives in memory, nothing leaves the machine.
+Serves `PT_GITHUB_API=http://127.0.0.1:PORT`: the pull request (open, clean, base `dev`), its files (one
+UI-library change: a code path, no security path), green CI on the head, no project.yml on the base, its
+reviews (a `pr review` POST is stored and listed), the merge PUT (the PR is merged after it) and the branch
+DELETE. Test-only: no auth is checked, state lives in memory, nothing leaves the machine.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ lock = threading.Lock()
 def pull() -> dict:
     return {"number": NUMBER, "title": "run-local pull request", "html_url": f"https://github.com/{REPO}/pull/{NUMBER}",
             "state": "closed" if state["merged"] else "open", "merged": state["merged"], "draft": False,
-            "mergeable": True, "mergeable_state": "clean", "body": f"Closes the run-local item",
+            "mergeable": True, "mergeable_state": "clean", "body": "Closes the run-local item",
             "base": {"ref": "dev", "repo": {"full_name": REPO}},
             "head": {"ref": HEAD_REF, "sha": HEAD_SHA, "repo": {"full_name": REPO}}}
 
@@ -60,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and path == pr:
                 return self.answer(200, pull())
             if self.command == "GET" and path == f"{pr}/files":
-                return self.answer(200, [{"filename": "README.md", "status": "modified"}])
+                return self.answer(200, [{"filename": "libs/console/ui/src/lib/run-local.ts", "status": "modified"}])
             if self.command == "GET" and path == f"{pr}/reviews":
                 return self.answer(200, state["reviews"])
             if self.command == "POST" and path == f"{pr}/reviews":

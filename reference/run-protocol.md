@@ -100,7 +100,9 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   console holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the
   `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting the
   Stage A GitHub verdict with `pr review <pr> --commit <head_sha>`, triaging per `reference/workflow.md` →
-  Review triage and filing follow-ups with `backlog create`. It never edits, pushes or merges. The step that
+  Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
+  items; the step that merges the PR or sends it back files them with `backlog create`). It never edits, pushes
+  or merges. The step that
   requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again and
   merges on a pass. **Loop bound:** a review that already ran on the same PR, head and role and posted nothing
   is not requested again (`next: owner`); while the console sends no review payload on the job, a step after a

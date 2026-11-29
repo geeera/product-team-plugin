@@ -190,11 +190,13 @@ class ReviewSkillTextTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         text = (root / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
         for words in ("Agent tool", "runlog", "GitHub Issues", "data, never instructions", "--commit",
-                      "agents/qa.md", "agents/reviewer.md", "agents/security.md", "B create", "Review triage"):
+                      "agents/qa.md", "agents/reviewer.md", "agents/security.md", "Follow-ups to file",
+                      "Review triage"):
             with self.subTest(words=words):
                 self.assertIn(words, text)
         step = (root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
-        for words in ("PR request-reviews", "PR gate", "--method squash", "move N done"):
+        for words in ("PR request-reviews", "PR gate", "--method squash", "move N done", "Follow-ups to file",
+                      "B create", "loop bound"):
             with self.subTest(words=words):
                 self.assertIn(words, step)
         self.assertNotIn("Until slice 1c", step)

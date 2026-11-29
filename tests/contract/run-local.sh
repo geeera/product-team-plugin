@@ -226,7 +226,14 @@ open(sys.argv[1], "wb").write(key.private_bytes(serialization.Encoding.PEM, seri
 raw = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
 print("{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + base64.urlsafe_b64encode(raw).decode().rstrip("=") + "\"}")
 ' "$KEYFILE")"
-  d1 "UPDATE runners SET public_key_jwk = '$JWK', revoked_at = NULL WHERE id = '$RUNNER'"
+  # A runner keeps its key for life (a trigger refuses the change), so each invocation enrols a runner of its own.
+  RUNNER="$(python3 -c 'import secrets; print("0000000000000000" + "".join(secrets.choice("0123456789ABCDEFGHJKMNPQRSTVWXYZ") for _ in range(10)))')"
+  # The finish judges the runner's scope again (#794): this one serves the project by name.
+  d1 "INSERT INTO runners (id, account_id, name, public_key_jwk, isolation, version, enrolled_at, project_scope,
+                           allowed_projects)
+      SELECT '$RUNNER', account_id, 'run-local-review', '$JWK', 'user', 'run-local',
+             strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'selected', json_array('$TC_PROJECT')
+      FROM projects WHERE slug = '$TC_PROJECT'"
   finish() {  # job next: the runner's finish of a held job, `metrics.next` as slice 1a's runner is to send it
     local jwt
     jwt="$(python3 -c '
@@ -243,18 +250,19 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
     curl -sS -X POST "$TC_API_URL/runner/jobs/$1/finish" -H "Authorization: Bearer $jwt" \
       -H 'Content-Type: application/json' \
       -d "{\"result\":\"finished\",\"summary\":\"run-local\",\"metrics\":{${2:+\"next\":\"$2\"}},\"acted\":true}" \
-      | field state; echo
+      | python3 -c 'import json, sys; d = json.load(sys.stdin); print(d.get("state") or json.dumps(d)); sys.exit(0 if d.get("state") == "finished" else 1)'
+    echo
   }
   PR_SHA="$(owner GET "prs/$PR_NUMBER" | field headSha)"
   MOCK_PORT="${RUN_LOCAL_GITHUB_PORT:-26790}"
   python3 "$ROOT/tests/contract/github-mock.py" "$MOCK_PORT" geeera/team-console "$PR_NUMBER" "$PR_HEAD" \
     "$PR_SHA" 2>"$MOCK_LOG" &
-  MOCK_PID=$!
+  MOCK_PID=$!; disown "$MOCK_PID"
   trap 'kill "$MOCK_PID" 2>/dev/null; rm -f "$KEYFILE"' EXIT
   for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$MOCK_PORT/user" && break; sleep 0.3; done
   gh_pr() {  # role items job args…: `pr` as that job, against the GitHub mock, with no identity of this machine
     local role="$1" items="$2" job="$3"; shift 3
-    echo "--- ${role} job ${job}: pr $* ---"
+    echo "--- ${role} job ${job}: pr $* ---" >&2
     env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID -u PT_REVIEW_APP_KEY_FILE \
       -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock PT_GITHUB_API="http://127.0.0.1:$MOCK_PORT" \
       PT_REPO=geeera/team-console TC_JOB_ID="$job" TC_JOB_TOKEN="$(token "$role" "$items" "$job")" \
@@ -284,9 +292,16 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
   STEP2="$(live_step)"; claim "$STEP2"; echo "step 2 $STEP2 claimed (stand-in)"
   as_job orchestrator "" "$STEP2" python3 "$SCRIPTS/backlog" children --previous
   gh_pr orchestrator "" "$STEP2" checks "$PR_NUMBER"
-  gh_pr orchestrator "" "$STEP2" gate "$PR_NUMBER" || true
+  # The roles come from the gate's `missing` only (skills/orchestrate step 2): QA → qa, REVIEW → reviewer, …
+  ROLES_MISSING="$(gh_pr orchestrator "" "$STEP2" gate "$PR_NUMBER" | python3 -c '
+import json, sys
+names = {"QA": "qa", "REVIEW": "reviewer", "SECURITY": "security"}
+missing = json.load(sys.stdin)["missing"]
+print(",".join(names[m.split(":")[0]] for m in missing
+               if m.endswith(": no verdict") or m.endswith(": approved an older commit")))')" || true
+  echo "missing verdicts → --roles $ROLES_MISSING"
   REQUESTED="$(TC_JOB_ID="$STEP2" TC_JOB_TOKEN="$(token orchestrator "" "$STEP2")" python3 "$SCRIPTS/pr" \
-    request-reviews "$PR_NUMBER" --roles qa,reviewer)"
+    request-reviews "$PR_NUMBER" --roles "$ROLES_MISSING")"
   echo "$REQUESTED"
   QA_JOB="$(field jobs 0 id <<<"$REQUESTED")"; REVIEWER_JOB="$(field jobs 1 id <<<"$REQUESTED")"
   echo "--- a repeat while they are live answers the same jobs; refusals: a dev job, an unknown role ---"
@@ -310,10 +325,13 @@ gate = json.load(sys.stdin)
 print(json.dumps({"head_sha": gate["head_sha"], "required": gate["required"], "missing": gate["missing"]}))' || true
     as_job "$role" "" "$job" python3 "$SCRIPTS/backlog" create --kind chore \
       --title "run-local follow-up from $role" --body "A follow-up a review filed; safe to delete." \
-      || echo "(exit $?: this role may not create items; the verdict lists it under Follow-ups to file)"
+      || echo "(exit $?: a review role may not create items; the verdict lists it under Follow-ups to file)"
     gh_pr "$role" "" "$job" review "$PR_NUMBER" --commit "$PR_SHA" \
       --body "$verdict: APPROVED
-1. follow-up: run-local review, nothing blocking."
+1. follow-up: run-local review, nothing blocking.
+
+Follow-ups to file:
+- chore: run-local follow-up from $role"
     finish "$job"
   done
   owner GET orchestration; echo
@@ -326,6 +344,11 @@ import json, sys
 gate = json.load(sys.stdin)
 print(json.dumps({k: gate[k] for k in ("passed", "required", "missing", "head_sha", "verdicts")}))'
   gh_pr orchestrator "" "$STEP3" merge "$PR_NUMBER" --method squash --delete-branch
+  echo "--- the step files the follow-ups the verdicts list (as data) ---"
+  gh_pr orchestrator "" "$STEP3" reviews "$PR_NUMBER"
+  as_job orchestrator "" "$STEP3" python3 "$SCRIPTS/backlog" create --kind chore \
+    --title "run-local follow-up from qa" --body "Filed from the QA verdict on PR $PR_NUMBER; safe to delete." \
+    || echo "(exit $?: the orchestrator may not create items either)"
   as_job orchestrator "" "$STEP3" python3 "$SCRIPTS/backlog" move "$N" done
   finish "$STEP3" done
   owner GET orchestration; echo

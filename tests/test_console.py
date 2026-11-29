@@ -108,14 +108,35 @@ class FakeConsole:
 
     def load_fixtures(self):
         """The vendored fixtures, each served only to its identity, its request body and its If-Match (two PATCH
-        fixtures on the same item differ only by the version they expect, #611 `items.changed`/`items.stale`)."""
-        fixtures = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(FIXTURES.glob("*.json"))]
+        fixtures on the same item differ only by the version they expect, #611 `items.changed`/`items.stale`).
+        Fixtures that differ only by the console's state (`children.exists`/`children.parent-not-live`) shadow each
+        other here: replay those one at a time with `load_fixture`."""
+        fixtures = all_fixtures()
         for fx in fixtures:
-            self.on(fx["request"]["method"], fx["request"]["path"],
-                    (fx["response"]["status"], fx["response"]["body"], {}),
-                    who=fixture_identity(fx), body=fx["request"].get("body"),
-                    if_match=fx["request"].get("ifMatch", ANY))
+            self.load_fixture(fx)
         return fixtures
+
+    def load_fixture(self, fx, **placeholders):
+        """One fixture; `placeholders` fill the path's `{job}`/`{other}` (the console's own replay seeds them)."""
+        self.on(fx["request"]["method"], fixture_path(fx, **placeholders),
+                (fx["response"]["status"], fx["response"]["body"], {}),
+                who=fixture_identity(fx), body=fx["request"].get("body"),
+                if_match=fx["request"].get("ifMatch", ANY))
+
+
+def all_fixtures():
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(FIXTURES.glob("*.json"))]
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def fixture_path(fx, **placeholders):
+    path = fx["request"]["path"]
+    for name, value in placeholders.items():
+        path = path.replace("{" + name + "}", value)
+    return path
 
 
 def fixture_identity(fx):
@@ -190,10 +211,12 @@ class ConsoleTestCase(unittest.TestCase):
 
 class FixtureTest(ConsoleTestCase):
     def test_the_client_replays_every_vendored_fixture(self):
-        fixtures = self.fake.load_fixtures()
-        self.assertEqual(len(fixtures), 36)
+        fixtures = all_fixtures()
+        self.assertEqual(len(fixtures), 54)
         for fx in fixtures:
             req, expected = fx["request"], fx["response"]
+            self.fake.routes = []  # one fixture at a time: some differ only by the console's state
+            self.fake.load_fixture(fx)
             with self.subTest(fixture=fx["route"], path=req["path"], status=expected["status"]):
                 relative = req["path"][len("/api/v1/"):]
                 etag = req.get("ifMatch")

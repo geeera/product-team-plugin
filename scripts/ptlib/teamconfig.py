@@ -216,7 +216,8 @@ def refusal(exc: Exception, what: str) -> str:
 
 def summary(view: Mapping[str, Any], drift: List[str]) -> Dict[str, Any]:
     """What a command reports about the config it acted on."""
-    return {"source": "console", "revision": view["revision"], "disabled_roles": sorted(disabled_roles(view)),
+    return {"source": "console", "revision": view["revision"], "language": view["language"],
+            "disabled_roles": sorted(disabled_roles(view)),
             "drift": drift}
 
 

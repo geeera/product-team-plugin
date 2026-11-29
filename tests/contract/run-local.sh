@@ -20,7 +20,13 @@
 # then seed one tracker-cut-over project for TC_PROJECT (slug, key prefix, the plugin's builtin labels) — the
 # console has no CLI for this yet (architect note on #436 §1, C3 is fixtures only), so seed it with the same
 # `TrackerProjectsRepo.switchTracker` statements the console's own test kit runs (`apps/api/src/testing/
-# tracker-kit.ts`), through `wrangler d1 execute --local`.
+# tracker-kit.ts`), through `wrangler d1 execute --local`. `wrangler dev` needs `dist/apps/console/browser` to
+# exist; an empty directory is enough for the API.
+#
+# The console-run section (#1040) runs when TC_CHECKOUT names that checkout: it stands in for the runner's claim
+# with SQL there, and links a PR the GitHub mock serves, so point the project at the mock's repository first:
+#   UPDATE projects SET repo = 'geeera/team-console', repo_id = 900001, installation_id = 1001 WHERE slug = 'tc'
+# RUN_LOCAL_ONLY=console-run skips the sections before it.
 set -euo pipefail
 
 : "${TC_API_URL:?set to the running console API base, e.g. http://127.0.0.1:26700/api/v1}"
@@ -37,11 +43,11 @@ ROLES=(pm architect orchestrator dev dev-light dev-heavy qa reviewer security de
 token() {
   python3 -c '
 import base64, json, os, sys
-role, items = sys.argv[1], sys.argv[2]
-claims = {"role": role, "project_slug": os.environ["TC_PROJECT"], "job_id": f"run-local-{role}",
+role, items, job = sys.argv[1], sys.argv[2], sys.argv[3]
+claims = {"role": role, "project_slug": os.environ["TC_PROJECT"], "job_id": job or f"run-local-{role}",
           "items": [int(i) for i in items.split(",") if i]}
 print("local-job." + base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("="))
-' "$1" "${2:-}"
+' "$1" "${2:-}" "${3:-}"
 }
 
 run_as() {
@@ -50,6 +56,9 @@ run_as() {
   TC_JOB_TOKEN="$(token "$role" "$items")" "$@"
   echo
 }
+
+# RUN_LOCAL_ONLY=console-run runs only the console-run section at the end.
+if [[ "${RUN_LOCAL_ONLY:-}" != console-run ]]; then
 
 echo "=== reads: every job role lists the tracker (route matrix: GET …/items admits any role) ==="
 for role in "${ROLES[@]}"; do
@@ -95,5 +104,107 @@ run_as pm "$NUMBER" python3 "$SCRIPTS/backlog" close "$NUMBER" --reason "run-loc
 
 echo "=== reads: pm's next pick no longer offers the closed item ==="
 run_as pm "" python3 "$SCRIPTS/backlog" next
+fi
+
+# A console run (team-console#1040, ADR 0010): the owner's Start → the step job → a `task` child → its PR link →
+# Stop. The local bypass makes a call without Authorization the owner. No runner claims jobs here, so the claim is
+# stood in for with SQL on the local D1 (a runner row, the job `running` with a lease and a token hash): set
+# TC_CHECKOUT to the console checkout that `wrangler dev` runs from. The child's finish (the runner's route, which
+# needs the runner's JWT) and so the wake are not exercised: the console's own specs cover them.
+if [[ -n "${TC_CHECKOUT:-}" ]]; then
+  echo "=== console run: Start → step → child → PR link → Stop ==="
+  d1() {
+    (cd "$TC_CHECKOUT" && npx wrangler d1 execute team-console-dev --local --persist-to .wrangler/state \
+      --config apps/api/wrangler.jsonc --env dev --command "$1" > /dev/null)
+  }
+  owner() {  # method path [body]: the local owner, as the browser sends it (Sec-Fetch-Site passes the CSRF check)
+    curl -sS -X "$1" "$TC_API_URL/projects/$TC_PROJECT/$2" -H 'Sec-Fetch-Site: same-origin' \
+      -H 'Content-Type: application/json' -H "Idempotency-Key: run-local-$(python3 -c 'import uuid; print(uuid.uuid4())')" \
+      ${3:+-d "$3"}
+  }
+  field() {  # keys…: one member of the JSON on stdin (a digit is a list index)
+    python3 -c '
+import json, sys
+value = json.load(sys.stdin)
+for key in sys.argv[1:]:
+    value = value[int(key)] if key.isdigit() else value[key]
+print(value)
+' "$@"
+  }
+  RUNNER=0000000000000000000000RNNR  # a ULID: Crockford base32 has no U
+  claim() {  # job id: what the runner's claim sets; the hash names no token anyone holds (unique per job)
+    local hash
+    hash="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "run-local:$1")"
+    d1 "UPDATE jobs SET state = 'running', runner_id = '$RUNNER', token_hash = '$hash',
+        claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        lease_until = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 minutes') WHERE id = '$1'"
+  }
+  d1 "INSERT INTO runners (id, account_id, name, public_key_jwk, isolation, version, enrolled_at)
+      SELECT '$RUNNER', account_id, 'run-local', '{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"run-local\"}', 'user',
+             'run-local', strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM projects WHERE slug = '$TC_PROJECT'
+      AND NOT EXISTS (SELECT 1 FROM runners WHERE id = '$RUNNER')"
+
+  echo "--- owner: an approved item to build ---"
+  ITEM="$(owner POST items '{"title":"run-local console run","body":"Created by run-local.sh; safe to delete.","kind":"chore","status":"approved","labels":[]}')"
+  N="$(field number <<<"$ITEM")"; KEY="$(field key <<<"$ITEM")"
+  echo "$KEY (item $N)"
+
+  echo "--- owner: Start ---"
+  owner POST orchestration/start '{}'; echo
+  STEP="$(owner GET orchestration | field liveStepId)"
+  claim "$STEP"
+  echo "step $STEP claimed (stand-in)"
+
+  as_job() {  # role items job: the stand-in token of that job, with TC_JOB_ID
+    local role="$1" items="$2" job="$3"; shift 3
+    echo "--- ${role} job ${job} (items=${items:-none}): $* ---"
+    TC_JOB_ID="$job" TC_JOB_TOKEN="$(token "$role" "$items" "$job")" "$@"
+    echo
+  }
+  as_job orchestrator "" "$STEP" python3 "$SCRIPTS/backlog" job
+  as_job orchestrator "" "$STEP" python3 "$SCRIPTS/backlog" move "$N" in-progress
+  DISPATCHED="$(TC_JOB_ID="$STEP" TC_JOB_TOKEN="$(token orchestrator "" "$STEP")" python3 "$SCRIPTS/backlog" \
+    dispatch "$N" --role dev --base dev --branch-prefix feature)"
+  echo "$DISPATCHED"
+  CHILD="$(field children 0 id <<<"$DISPATCHED")"
+  as_job orchestrator "" "$STEP" python3 "$SCRIPTS/backlog" children
+
+  echo "--- refusals: a second child for the item (job-exists), a dev job dispatching (child-role) ---"
+  as_job orchestrator "" "$STEP" python3 "$SCRIPTS/backlog" dispatch "$N" --role dev --base dev \
+    --branch-prefix feature || echo "(exit $?, as expected)"
+  as_job dev "$N" "$STEP" python3 "$SCRIPTS/backlog" dispatch "$N" --role dev --base dev \
+    --branch-prefix feature || echo "(exit $?, as expected)"
+
+  echo "--- the task child reads itself and links its PR ---"
+  claim "$CHILD"
+  as_job dev "$N" "$CHILD" python3 "$SCRIPTS/backlog" job
+  # `pr link-pr` reads the PR from GitHub and checks it names the item before this console write; here the write
+  # alone stands for it. The console checks the PR on the project's repository: under GITHUB_MOCK that is a PR the
+  # mock serves (RUN_LOCAL_PR, RUN_LOCAL_PR_HEAD; the defaults are the mock's geeera/team-console #92).
+  PR_NUMBER="${RUN_LOCAL_PR:-92}"; PR_HEAD="${RUN_LOCAL_PR_HEAD:-feature/board-ci-state}"
+  PR_URL="${RUN_LOCAL_PR_URL:-https://github.com/geeera/team-console/pull/92}"
+  link() {
+    python3 -c '
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from ptlib import console
+number, head, url = int(sys.argv[3]), sys.argv[4], sys.argv[5]
+try:
+    print(json.dumps(console.link_pr(sys.argv[2], number, url, head)))
+except console.ConsoleError as exc:
+    print(console.pr_link_refusal(exc) or exc)
+    sys.exit(1)
+' "$SCRIPTS" "$1" "$PR_NUMBER" "$PR_HEAD" "$PR_URL"
+  }
+  as_job dev "$N" "$CHILD" link "$KEY"
+  as_job dev "$((N + 1000))" "$CHILD" link "$KEY" || echo "(exit $?, item-not-held as expected)"
+  as_job dev "$N" "$CHILD" python3 "$SCRIPTS/backlog" move "$N" qa
+
+  echo "--- owner: Stop (hard cancel); the step is no longer live ---"
+  owner POST orchestration/stop '{}'; echo
+  as_job orchestrator "" "$STEP" python3 "$SCRIPTS/backlog" dispatch "$N" --role dev --base dev \
+    --branch-prefix feature || echo "(exit $?, child-parent-not-live as expected)"
+  owner GET orchestration; echo
+fi
 
 echo "=== done ==="

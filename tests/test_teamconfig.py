@@ -213,7 +213,7 @@ class BacklogNextTest(ScriptTestCase):
                                     "team config"},
             {"number": 3, "reason": "over the cap for this run"}])
         self.assertEqual((out["parallel"], out["context"]["caps"]), (1, {"dev_tasks": 1, "parallel_devs": 1}))
-        self.assertEqual(out["team_config"], {"source": "console", "revision": 0,
+        self.assertEqual(out["team_config"], {"source": "console", "revision": 0, "language": "ru",
                                               "disabled_roles": ["dev-light", "ux-designer"], "drift": []})
         self.assertEqual(self.paths()[0], f"{P}/team-config/resolved")
         self.assertEqual(err, "")

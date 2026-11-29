@@ -47,6 +47,17 @@ refused with the item's console page, where the owner does it.
                                                  config (`…/team-config/resolved`); unreadable, it refuses (exit 1)
   backlog sprint current|list
   backlog sprint create TITLE DUE_DATE           DUE_DATE = demo day, YYYY-MM-DD; the console numbers the sprint
+
+Console-driven orchestration (team-console ADR 0010; TC_JOB_ID names this job, the runner sets it):
+  backlog job                                    this job: kind, role, state, items, the task payload (base,
+                                                 branch_prefix, pr, run; null while the console does not send it)
+                                                 and, for an `orchestrate` step, the run (`…/orchestration`)
+  backlog dispatch N... --role dev|dev-light|dev-heavy --base dev|stage|main
+                 --branch-prefix feature|fix|hotfix|chore [--pr PR]
+                 a `task` child job per item (`POST …/jobs/$TC_JOB_ID/children`, all or none); the step's
+                 only way to start a developer. --pr (one item only) names the PR a rework continues on
+  backlog children [--state S] [--previous]      this step's children (`GET …/jobs/$TC_JOB_ID/children`), or with
+                                                 --previous the children of the run's step before this one
 """
 from __future__ import annotations
 
@@ -341,7 +352,7 @@ def explain(exc: console.ConsoleError, number: Optional[int]) -> Optional[str]:
         return f"{where}the request was already answered (`backlog requests` lists the pending ones)"
     if exc.status == 412:
         return f"{where}the item changed while it was being written: `backlog show {number}` and repeat the change"
-    pr_link = console.pr_link_refusal(exc)
+    pr_link = console.pr_link_refusal(exc) or console.child_refusal(exc)
     if pr_link:
         return f"{where}{pr_link}"
     if exc.status == 422 and exc.type == "body-secret":
@@ -666,6 +677,53 @@ def cmd_sprint_create(args) -> None:
     out({"title": s["title"], "number": s["number"], "due": (s["due_on"] or "")[:10], "url": None})
 
 
+# Orchestration: a step reads its own job and the run, and mints `task` children of itself. Every value sent is an
+# enum or a number (the console's `checkCreateChildJobInput`), checked here before the request.
+
+def run_entry(dto: dict) -> dict:
+    return {"run_id": dto.get("runId"), "steps": dto.get("steps"), "max_steps": console.ORCHESTRATE_MAX_STEPS,
+            "state": dto.get("state"), "live_step_id": dto.get("liveStepId"), "children": dto.get("children")}
+
+
+def cmd_job(_args) -> None:
+    dto = console.job(console.job_id())
+    result = console.job_entry(dto)
+    payload = console.job_payload(dto)
+    result["payload"] = payload
+    if dto.get("kind") == "orchestrate":
+        result["run"] = run_entry(console.orchestration())
+    out(result)
+
+
+def cmd_dispatch(args) -> None:
+    if args.pr is not None and len(args.items) != 1:
+        sys.exit("--pr names the pull request one rework continues on: dispatch one item with it")
+    if len(set(args.items)) != len(args.items):
+        sys.exit("an item is named twice: one child per item")
+    parent = console.job_id()
+    console.check_child_input(args.role, args.items, args.base, args.branch_prefix, args.pr)
+    rows = console.create_children(parent, args.role, args.items, args.base, args.branch_prefix, args.pr)
+    out({"parent": parent, "role": args.role, "base": args.base, "branch_prefix": args.branch_prefix,
+         "pr": args.pr, "children": [console.job_entry(row) for row in rows]})
+
+
+def cmd_children(args) -> None:
+    own = console.job_id()
+    parent: Optional[str] = own
+    step = None
+    if args.previous:
+        run = console.orchestration()
+        # Step 1 of a run has no step before it; an older `orchestrate` job then belongs to another run.
+        previous = console.previous_step(own) if run.get("runId") and (run.get("steps") or 0) > 1 else None
+        parent = previous["id"] if previous else None
+        step = console.job_entry(previous) if previous else None
+    jobs = [console.job_entry(row) for row in console.children(parent, args.state)] if parent else []
+    counts = {state: sum(1 for j in jobs if j["state"] == state) for state in console.JOB_STATES}
+    out({"parent": parent, "previous": bool(args.previous), "step": step, "jobs": jobs,
+         "counts": {k: v for k, v in counts.items() if v},
+         "live": sum(1 for j in jobs if j["state"] in console.LIVE_JOB_STATES)})
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="backlog", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -709,6 +767,14 @@ def main() -> None:
     nx = sub.add_parser("next"); nx.add_argument("--now")
     sp = sub.add_parser("sprint"); sp.add_argument("action", choices=["current", "list", "create"])
     sp.add_argument("title", nargs="?"); sp.add_argument("due", nargs="?")
+    sub.add_parser("job")
+    di = sub.add_parser("dispatch"); di.add_argument("items", nargs="+", type=int, metavar="N")
+    di.add_argument("--role", required=True, choices=list(console.TASK_ROLES))
+    di.add_argument("--base", required=True, choices=list(console.CHILD_BASES))
+    di.add_argument("--branch-prefix", required=True, choices=list(console.CHILD_BRANCH_PREFIXES))
+    di.add_argument("--pr", type=int)
+    ch = sub.add_parser("children"); ch.add_argument("--state", choices=list(console.JOB_STATES))
+    ch.add_argument("--previous", action="store_true")
     argv = sys.argv[1:]
     # `label N -name` removes a label; without "--" argparse would read "-name" as an unknown option.
     if len(argv) >= 3 and argv[0] == "label" and "--" not in argv:
@@ -721,6 +787,7 @@ def main() -> None:
         "create": cmd_create, "ask": cmd_ask, "answer": cmd_answer, "decide": cmd_decide, "move": cmd_move,
         "milestone": cmd_milestone, "close": cmd_close, "edit": cmd_edit, "label": cmd_label, "queue": cmd_queue,
         "comment": cmd_comment, "link-pr": cmd_link_pr, "vanished": cmd_vanished, "request-done": cmd_request_done,
+        "job": cmd_job, "dispatch": cmd_dispatch, "children": cmd_children,
     }
     if args.cmd == "sprint" and args.action == "create":
         handlers["sprint"] = cmd_sprint_create

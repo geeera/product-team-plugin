@@ -6,6 +6,27 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Feature: console-driven runs, the plugin side (team-console#1040, #633 slice 1b, ADR 0010).** Two headless
+  skills the runner launches: `orchestrate` (one step of a console run: reads its job and the run, merges what
+  passed `pr gate`, dispatches developers as `task` jobs, writes the owner summary in the console's
+  `team_config.language` and ends its final message with `next: children|review|owner|done`) and `task` (one
+  developer item: follows `agents/fullstack-dev[-light|-heavy].md` by the job's role in its own session, one PR,
+  `pr link-pr`, `backlog move N qa`, or `blocked --reason`). Neither uses the Agent tool, `runlog` or GitHub
+  Issues. New `backlog job` (`GET …/jobs/$TC_JOB_ID`, plus the run for a step), `backlog dispatch N --role
+  dev|dev-light|dev-heavy --base dev|stage|main --branch-prefix feature|fix|hotfix|chore [--pr N]` (`POST
+  …/jobs/$TC_JOB_ID/children`, input checked before the request) and `backlog children [--state S]
+  [--previous]`; the console's refusals (`child-role`, `child-parent-not-live`, `child-not-own-job`, `job-exists`,
+  `role-disabled`, `child-job-invalid`) are one explained line with exit 1, a missing or malformed `TC_JOB_ID`
+  too. `backlog next`'s `team_config` gains `language`. `reference/run-protocol.md` has a *Headless step*
+  section; `tests/contract/run-local.sh` a console-run section (Start → step → child → PR link → Stop on
+  `wrangler dev`, the runner's claim stood in for with SQL, `TC_CHECKOUT`). Needs the slice-1a runner PR (`TC_JOB_ID` in the job env, the Agent tool off, `next` read into
+  `metrics.next`), which is not on team-console `dev` yet.
+- **Chore: bump `tests/contract/console.lock` to team-console `28d7ef77` (#1046/#1047/#1048).** Re-vendored
+  `tests/contract/fixtures/tracker` (new `children.*`, `orchestration.*`, `cancel.*`; the rest reformatted by
+  team-console#814, same JSON) and `team-config` (reformatted; `claim.with-config` gained the claim's `scope`, which
+  the plugin does not read). The fixture replay now serves one fixture at a
+  time, since `children.exists`/`children.parent-not-live` and the `orchestration.*` pairs differ only by the
+  console's state.
 - **Feature: project `security_paths` in `.product-team/project.yml`.** A top-level list of globs (same syntax as
   `review.code_paths`) whose change makes `pr security-check` / `pr gate` require SECURITY, with
   `project security path (<glob>): <path>` as the reason. It adds to the built-in rules and never removes one, and

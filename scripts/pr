@@ -29,6 +29,15 @@
                        project.yml and the console is a warning. Outside a console job: with `tracker: console` in
                        project.yml on the base branch it refuses to judge; without it (or `tracker: github`) it is
                        the 0.11 gate on the base branch's `review:` block
+  pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]
+                       ask the team console for one `review` job per role on PR N (`POST …/prs/N/reviews`, #612),
+                       each bound to the head SHA the console holds; the orchestrator job only. A repeat while those
+                       jobs are live answers them, a new head gets new ones. Roles and the number are checked here
+                       first; the note is data for the reviewer, never a credential
+  pr follow-ups N       the *Follow-ups to file* entries of the verdicts `pr gate` counts (an allowed author's
+                       newest verdict of a required role, on the current head): at most 5 per verdict and 10 in
+                       all (`dropped` counts the rest); kind and severity enums, one-line titles clipped to 100
+                       characters, `security` only for a SECURITY finding, never `release-blocker`
   pr review-context --role reviewer|qa|security
                        how much of the repository a reviewing agent reads: `diff` (pr diff, pr files and the item's
                        criteria only) when the console's team config sets cost.reviewer_context: diff under api_key,
@@ -95,6 +104,7 @@ def view(repo: str, n: int) -> dict:
         "number": pr["number"], "title": pr["title"], "url": pr["html_url"], "state": pr["state"],
         "merged": pr.get("merged", False), "draft": pr.get("draft", False),
         "base": pr["base"]["ref"], "head": pr["head"]["ref"], "head_sha": pr["head"]["sha"],
+        "head_repo": ((pr["head"].get("repo") or {}).get("full_name")),
         # GitHub computes mergeability lazily: null means "ask again in a moment".
         "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeable_state"),
     }
@@ -310,6 +320,16 @@ def gate(repo: str, n: int) -> dict:
     return result
 
 
+def follow_ups(repo: str, n: int) -> dict:
+    """The follow-ups the step may file for PR n: only from the verdicts this gate counts (review.follow_ups)."""
+    result = gate(repo, n)
+    if "head_sha" not in result:
+        sys.exit(f"pr follow-ups: the gate could not judge #{n}: " + "; ".join(result["missing"]))
+    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+    return dict(review.follow_ups(reviews, result["head_sha"], result.get("reviewers") or [], result["required"]),
+                pr=n)
+
+
 def review_context(role: str) -> dict:
     """`diff` or `repo` for a reviewing agent, with why. Every doubt reads the whole repository: more context can
     only make a review stricter, so this one read fails towards `repo`, never towards diff-only."""
@@ -323,6 +343,23 @@ def review_context(role: str) -> dict:
     except (console.ConsoleError, teamconfig.TeamConfigInvalid) as exc:
         context, why = "repo", f"{teamconfig.refusal(exc, 'review-context')}: full context"
     return {"role": role, "context": context, "why": why}
+
+
+def review_roles(values: list) -> list:
+    """`--roles qa,reviewer` or `--roles qa reviewer`, in the order given."""
+    return [role.strip() for value in values for role in value.split(",") if role.strip()]
+
+
+def request_reviews(n: int, roles: list, note: Optional[str]) -> dict:
+    try:
+        answer = console.request_reviews(n, roles, note)
+    except console.ConsoleError as exc:
+        refusal = console.review_refusal(exc)
+        if refusal:
+            print(f"console: PR #{n}: {refusal}", file=sys.stderr)
+            sys.exit(console.EXIT_ERROR)
+        sys.exit(console.report(exc))
+    return {"pr": answer["number"], "head_sha": answer["head_sha"], "roles": roles, "jobs": answer["jobs"]}
 
 
 def git(*args: str, cwd: str = ".") -> bytes:
@@ -591,7 +628,8 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create"); c.add_argument("--base", required=True); c.add_argument("--head", required=True)
     c.add_argument("--title", required=True); c.add_argument("--body"); c.add_argument("--body-file")
-    for name in ("view", "checks", "diff", "reviews", "update-branch", "files", "security-check", "gate"):
+    for name in ("view", "checks", "diff", "reviews", "update-branch", "files", "security-check", "gate",
+                 "follow-ups"):
         sub.add_parser(name).add_argument("number", type=int)
     lp = sub.add_parser("link-pr"); lp.add_argument("number", type=int); lp.add_argument("--item")
     r = sub.add_parser("review"); r.add_argument("number", type=int); r.add_argument("--commit", required=True)
@@ -603,6 +641,9 @@ def main() -> None:
     sub.add_parser("push").add_argument("--branch")
     sub.add_parser("git-identity")
     sub.add_parser("review-context").add_argument("--role", required=True, choices=["reviewer", "qa", "security"])
+    rr = sub.add_parser("request-reviews"); rr.add_argument("number", type=int)
+    rr.add_argument("--roles", required=True, nargs="+", help="qa, reviewer, security (comma- or space-separated)")
+    rr.add_argument("--note")
     sub.add_parser("commit", add_help=False)  # parsed below: everything after `commit` belongs to git
     if sys.argv[1:2] == ["commit"]:
         if sys.argv[2:3] in (["-h"], ["--help"]):
@@ -617,6 +658,14 @@ def main() -> None:
     args = p.parse_args()
     if args.cmd == "review-context":  # needs no repository: it reads only the console's team config
         out(review_context(args.role))
+        return
+    if args.cmd == "request-reviews":  # needs no repository: the console holds the PR and its head
+        roles = review_roles(args.roles)
+        try:
+            console.check_review_input(args.number, roles, args.note)
+        except console.ConsoleError as exc:
+            sys.exit(f"pr request-reviews: {exc.detail}")
+        out(request_reviews(args.number, roles, args.note))
         return
 
     try:
@@ -637,8 +686,11 @@ def main() -> None:
                         {"event": "COMMENT", "body": body_arg(args), "commit_id": args.commit}, auth=gh.review_token())
             out({"id": rv["id"], "url": rv.get("html_url")})
         elif args.cmd == "reviews":
-            out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"), "body": r.get("body") or ""}
+            out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"),
+                  "commit_id": r.get("commit_id"), "body": r.get("body") or ""}
                  for r in gh.api_list(f"repos/{repo}/pulls/{args.number}/reviews?per_page=100")])
+        elif args.cmd == "follow-ups":
+            out(follow_ups(repo, args.number))
         elif args.cmd == "update-branch":
             head = view(repo, args.number)["head_sha"]
             out(gh.api(f"repos/{repo}/pulls/{args.number}/update-branch", "PUT", {"expected_head_sha": head}))
@@ -676,6 +728,9 @@ def main() -> None:
                     sys.exit(f"refusing to merge #{args.number}: CI is {state['state']} {state['failing'] or state['pending']}")
                 judged_base, judged_head_sha = info["base"], info["head_sha"]
             else:
+                if info.get("head_repo") != repo:
+                    sys.exit(f"refusing to merge #{args.number}: the head branch lives in "
+                             f"{info.get('head_repo') or 'a deleted fork'}, not {repo}")
                 result = gate(repo, args.number)
                 if not result["passed"]:
                     sys.exit(f"refusing to merge #{args.number}: " + "; ".join(result["missing"]))

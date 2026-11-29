@@ -6,6 +6,25 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Feature: a console run reviews and merges by itself (team-console#1041, #633 slice 1c).** New
+  `pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]` (`POST …/prs/:number/reviews`, #612): one
+  `review` job per role, bound to the head SHA the console holds; roles, the number and the note are checked
+  before the request, and the route's refusals (`review-request-role`, `review-lineage`, `pull-request-not-found`,
+  `pull-request-not-open`, `job-exists`, `access-source-hosted`, `review-request-invalid`, `body-secret`,
+  `pull-request-number`) are one explained line with exit 1. New headless skill `review`: one role on one PR in its
+  own session, following `agents/qa|reviewer|security.md`, posting the Stage A verdict with
+  `pr review N --commit <head_sha>`, triaging per `reference/workflow.md` and listing follow-ups under *Follow-ups
+  to file* (a review job may not create items); read-only on product code, no Agent tool, no `runlog`. While
+  JobDto carries no payload it derives its PR and head from console and GitHub state, never from text.
+  `orchestrate` now requests the verdicts `pr gate` says are missing and ends `next: review`; the step woken after
+  the reviews runs the gate, merges on a pass (`pr merge --method squash`, `backlog move N done`) and files the
+  follow-ups. The 1b review guard becomes a loop bound: a review that already ran on the same PR, head and role is
+  not requested again, and without a payload a step after a `review` step requests nothing until it made
+  progress. `backlog job`/`children` print a review job's `review` (`{pr, head_sha, role}`, null while the console
+  does not send it); `children --previous` adds `first_step` and `previous_found`. `orchestrate` dispatches before
+  it moves the item `in-progress`. One `pages()` serves item and job lists. `tests/contract/run-local.sh` runs a
+  console run to the merge on `wrangler dev` with the runner's real finish route (a key enrolled for the run) and
+  `tests/contract/github-mock.py` standing in for GitHub.
 - **Feature: console-driven runs, the plugin side (team-console#1040, #633 slice 1b, ADR 0010).** Two headless
   skills the runner launches: `orchestrate` (one step of a console run: reads its job and the run, merges what
   passed `pr gate`, dispatches developers as `task` jobs, writes the owner summary in the console's

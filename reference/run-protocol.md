@@ -80,8 +80,10 @@ A console run replaces the scheduled slot for a project whose owner starts it in
 chain of short jobs, not a session, and none of *Open*/*Close* above applies to it: the console is the run log.
 
 - **Step chain.** The owner's Start (`POST …/orchestration/start`) takes the run lock and queues step 1, an
-  `orchestrate` job (skill `orchestrate`). A step does one pass — read the job and the run, merge what passed
-  the gate, dispatch developers, write the owner summary — and finishes. It never waits for a child.
+  `orchestrate` job (skill `orchestrate`). A step does one pass — read the job and the run, run `pr gate` on
+  each `status:qa` PR (oldest first) and merge what passed (`pr merge --method squash`, `backlog move N done`),
+  send changes-requested PRs back, request the missing verdicts, dispatch developers, write the owner summary —
+  and finishes. It never waits for a child, a review or CI.
 - **Lock.** `team_state.orchestrate_run_id` is the run; one orchestrator is live per project (the
   `<slug>:orchestrator` dedupe key also covers Run now of a `slot-*` job, so the two never overlap — the console's
   form of `runlog start` → `overlap`). Every step and child carries the run id in its payload.
@@ -89,10 +91,28 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   … --branch-prefix … [--pr N]` (`POST …/jobs/$TC_JOB_ID/children`): one per item, one live child per item, the
   role from `backlog next`'s `agent`, never from item text, never a reviewer role. Each child has its own token,
   model and time limit; it runs the `task` skill, which follows the developer agent of its role in its own
-  session. `backlog children [--previous]` lists them.
+  session. The step dispatches first and moves the item `in-progress` once the child exists.
+  `backlog children [--previous]` lists them; `--previous` says `first_step` (none before) and `previous_found`
+  (false: the step before is past the read budget).
+- **Reviews.** For a green PR whose gate misses a verdict (`<ROLE>: no verdict` or `approved an older commit`)
+  the step runs `pr request-reviews <pr> --roles qa,reviewer,security` (only the missing ones;
+  `POST …/prs/:number/reviews`, #612): one `review` job per role, a child of the step, bound to the head SHA the
+  console holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the
+  `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting the
+  Stage A GitHub verdict with `pr review <pr> --commit <head_sha>`, triaging per `reference/workflow.md` →
+  Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
+  items; the step that merges the PR or sends it back files `pr follow-ups <pr>` — only from the verdicts the gate
+  counts, capped at 5 per verdict and 10 per step, no label from text but `security` on a SECURITY finding —
+  with `backlog create`). It never edits, pushes
+  or merges. The step that
+  requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again and
+  merges on a pass. **Loop bound:** a review that already ran on the same PR, head and role and posted nothing
+  is not requested again (`next: owner`); while the console sends no review payload on the job, a step after a
+  `review` step whose review jobs all ended requests nothing until it has merged or sent something back.
 - **Wake.** The console, not a model, queues the next step when nothing of the run is live: after a child's
-  finish (any outcome) or a step's. The step's `metrics.next` steers it: `children` or `review` (or a missing
-  value) → another step; `owner` → the run waits for the owner; `done` → the run ends. The step writes `next`
+  finish (any outcome) or a step's. The step's `metrics.next` steers it: `children` (it dispatched task jobs) or
+  `review` (it requested review jobs, or PRs wait for CI after progress) — or a missing value — → another step;
+  `owner` → the run waits for the owner; `done` → the run ends. The step writes `next`
   as the exact last line of its final message (`next: <value>`); the runner reports the final message as the
   job's `summary` and is to read that line into `metrics.next` (the runner PR of slice 1a — not on team-console
   `dev` at `tests/contract/console.lock`, where a missing value reads as `children`).
@@ -102,9 +122,10 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   `child-parent-not-live` was stopped: it ends at once.
 - **Cap.** `ORCHESTRATE_MAX_STEPS` = 20 (owner decision 2026-11-26, the console's constant): the console ends a
   run that reaches it, whatever the last `next` said.
-- **No Agent tool, no `runlog`, no GitHub Issues calls** in `orchestrate` and `task` jobs (0.12): developers and
-  reviewers are jobs, not subagents; items are the console's. GitHub is only the VCS (`pr`). Until slice 1c
-  (`pr request-reviews`, the `review` skill) a step cannot request reviews: PRs awaiting them end the step with
-  `next: review` and the summary says the reviews are pending.
+- **No Agent tool, no `runlog`, no GitHub Issues calls** in `orchestrate`, `task` and `review` jobs (0.12):
+  developers and reviewers are jobs, not subagents; items are the console's. GitHub is only the VCS (`pr`).
+- **Payload.** A `task` job's `{base, branchPrefix, pr, run}` and a `review` job's `{pr, head_sha, role}` live in
+  the job's payload; while JobDto does not carry it (`tests/contract/console.lock`), `backlog job` prints
+  `payload`/`review` null and the skills derive the values from console and GitHub state, never from text.
 - `TC_JOB_ID` names the job (an id, not a credential); without it `backlog job|dispatch|children` refuse with
   exit 1 naming the variable.

@@ -427,7 +427,7 @@ class TrackerModeTest(unittest.TestCase):
     def local(self, texts, reviews=None, files=("apps/web/page.tsx",)):
         reviews = BOT_VERDICTS if reviews is None else reviews
         with mock.patch.object(pr.gh, "raw", side_effect=raw_by_ref(texts)) as raw, \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x"}), \
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
              mock.patch.object(pr, "changed_files", return_value=list(files)), \
              mock.patch.object(pr, "security_check", return_value=[]), \
              mock.patch.object(pr, "ci", return_value={"state": "pass", "failing": [], "pending": []}), \
@@ -459,7 +459,7 @@ class TrackerModeTest(unittest.TestCase):
                     verdict("REVIEW: APPROVED", "team-console-review[bot]")]
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr.gh, "raw", side_effect=raw_by_ref(texts)), \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x"}), \
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
              mock.patch.object(pr, "changed_files", return_value=["apps/a.ts"]), \
              mock.patch.object(pr, "security_check", return_value=[]), \
              mock.patch.object(pr, "ci", return_value={"state": "pass", "failing": [], "pending": []}), \
@@ -501,7 +501,7 @@ class TrackerModeTest(unittest.TestCase):
     def test_merge_refuses_on_a_console_tracker_project_outside_a_job(self):
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
                 mock.patch.object(pr.gh, "raw", return_value=CONSOLE_YML), \
-                mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x"}), \
+                mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
                 mock.patch.object(pr.gh, "api") as api, \
                 mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]):
             with self.assertRaises(SystemExit) as caught:
@@ -522,8 +522,8 @@ class MergeRetargetTest(unittest.TestCase):
     pinned the same way, for `--ci-only`."""
 
     def test_a_base_change_after_the_gate_refuses_the_merge(self):
-        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x"},
-                      {"head_sha": "head1", "base": "someone-elses-branch", "head": "feature/x"}])
+        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"},
+                      {"head_sha": "head1", "base": "someone-elses-branch", "head": "feature/x", "head_repo": "o/r"}])
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr, "view", side_effect=lambda *a, **k: next(views)), \
              mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
@@ -538,8 +538,8 @@ class MergeRetargetTest(unittest.TestCase):
         api.assert_not_called()
 
     def test_a_head_move_after_the_gate_refuses_the_merge(self):
-        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x"},
-                      {"head_sha": "head2", "base": "dev", "head": "feature/x"}])
+        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"},
+                      {"head_sha": "head2", "base": "dev", "head": "feature/x", "head_repo": "o/r"}])
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr, "view", side_effect=lambda *a, **k: next(views)), \
              mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
@@ -568,7 +568,7 @@ class MergeRetargetTest(unittest.TestCase):
 
     def test_nothing_moved_merges_as_before(self):
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x"}), \
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
              mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
                                                          "head_sha": "head1"}), \
              mock.patch.object(pr.gh, "api", return_value={"merged": True, "sha": "m1"}) as api, \

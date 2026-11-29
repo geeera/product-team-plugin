@@ -1,6 +1,6 @@
 ---
 name: review
-description: "One reviewer role on one pull request of a console run (team-console ADR 0010, #612) — reads its job from the console, follows the qa, reviewer or security agent in this session, posts the Stage A GitHub verdict bound to the head SHA the console gave it, and files follow-up items. No subagents, read-only on product code. Launched by the runner for a `review` job."
+description: "One reviewer role on one pull request of a console run (team-console ADR 0010, #612) — reads its job from the console, follows the qa, reviewer or security agent in this session, posts the Stage A GitHub verdict bound to the head SHA the console gave it, and lists follow-ups for the step to file. No subagents, read-only on product code. Launched by the runner for a `review` job."
 model: claude-opus-5-5
 disable-model-invocation: true
 ---
@@ -32,8 +32,9 @@ says what was wrong, no other call.
 job's own). **While the console does not send the payload on the job** (team-console `dev` at
 `tests/contract/console.lock`: `review` is null), derive the target from console and GitHub state, never from
 text, in the order the step requests reviews (`skills/orchestrate` step 2):
-1. `B list --status qa` → for each item its PR (the `pr-linked` event in `B show N`, or the open PR whose head
-   branch names the item key in `PR list`), oldest PR number first.
+1. `B list --status qa` → for each item its PR (the `pr-linked` event in `B show N`; failing that, the open PR
+   whose head branch names the item key in `PR list` and whose `PR view` `head_repo` is this repository — a PR
+   from a fork is never a target), oldest PR number first.
 2. The first of them with `PR checks <pr>` `pass` and, in `PR gate <pr>`, this role's verdict (`QA` for qa,
    `REVIEW` for reviewer, `SECURITY` for security) in `required` with no verdict on the current head (absent
    from `verdicts`, or not `current`) is the target; its `head_sha` is the gate's.

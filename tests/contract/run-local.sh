@@ -215,7 +215,8 @@ except console.ConsoleError as exc:
   # so the console's own wake queues every step. GitHub is tests/contract/github-mock.py, serving the console's
   # mock PR (RUN_LOCAL_PR, its head as the console holds it): `pr` never reaches github.com here.
   echo "=== console run to the merge: Start → step → child → PR link → review children → gate → merge ==="
-  KEYFILE="$(mktemp)"; MOCK_LOG="$(mktemp)"
+  KEYFILE="$(mktemp)"; MOCK_LOG="$(mktemp)"; MOCK_PID=""
+  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; rm -f "$KEYFILE" "$MOCK_LOG"' EXIT
   JWK="$(python3 -c '
 import base64, sys
 from cryptography.hazmat.primitives import serialization
@@ -258,7 +259,6 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
   python3 "$ROOT/tests/contract/github-mock.py" "$MOCK_PORT" geeera/team-console "$PR_NUMBER" "$PR_HEAD" \
     "$PR_SHA" 2>"$MOCK_LOG" &
   MOCK_PID=$!; disown "$MOCK_PID"
-  trap 'kill "$MOCK_PID" 2>/dev/null; rm -f "$KEYFILE"' EXIT
   for _ in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$MOCK_PORT/user" && break; sleep 0.3; done
   gh_pr() {  # role items job args…: `pr` as that job, against the GitHub mock, with no identity of this machine
     local role="$1" items="$2" job="$3"; shift 3
@@ -345,10 +345,10 @@ gate = json.load(sys.stdin)
 print(json.dumps({k: gate[k] for k in ("passed", "required", "missing", "head_sha", "verdicts")}))'
   gh_pr orchestrator "" "$STEP3" merge "$PR_NUMBER" --method squash --delete-branch
   echo "--- the step files the follow-ups the verdicts list (as data) ---"
-  gh_pr orchestrator "" "$STEP3" reviews "$PR_NUMBER"
+  # The orchestrator job may create (proposed) items; a review job may not (role-cannot-edit above).
+  gh_pr orchestrator "" "$STEP3" follow-ups "$PR_NUMBER"
   as_job orchestrator "" "$STEP3" python3 "$SCRIPTS/backlog" create --kind chore \
-    --title "run-local follow-up from qa" --body "Filed from the QA verdict on PR $PR_NUMBER; safe to delete." \
-    || echo "(exit $?: the orchestrator may not create items either)"
+    --title "run-local follow-up from qa" --body "Filed from the QA verdict on PR $PR_NUMBER; safe to delete."
   as_job orchestrator "" "$STEP3" python3 "$SCRIPTS/backlog" move "$N" done
   finish "$STEP3" done
   owner GET orchestration; echo

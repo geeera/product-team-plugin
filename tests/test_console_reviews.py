@@ -200,6 +200,13 @@ class ReviewSkillTextTest(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, step)
         self.assertNotIn("Until slice 1c", step)
+        self.assertNotIn("filed the follow-ups itself", step)
+        self.assertIn("PR follow-ups", step)
+        self.assertNotIn("--label release-blocker` when", step)
+        review_text = (root / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("files follow-up items", review_text)
+        self.assertIn("head_repo", review_text)
+        self.assertIn("head_repo", step)
 
     def test_run_protocol_names_the_steps_review_and_merge(self):
         root = Path(__file__).resolve().parents[1]

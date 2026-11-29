@@ -216,12 +216,8 @@ def verdict(body: str) -> Optional[tuple]:
     return (m.group(1).upper(), m.group(2).upper()) if m else None
 
 
-def latest_verdicts(reviews: List[dict], head_sha: str, reviewers: Iterable[str] = ()) -> Dict[str, dict]:
-    """Newest verdict per role; `current` is False when it was given on an older commit than the head.
-
-    Only submitted comment reviews count (a pending draft does not). When `reviewers` is set — the logins of a
-    separate reviewing account — verdicts from anyone else are ignored, so a developer cannot approve itself.
-    """
+def _counted_reviews(reviews: List[dict], reviewers: Iterable[str] = ()) -> Dict[str, dict]:
+    """The review each role's verdict is read from: the newest submitted one of an allowed author per role."""
     allowed = {r.lower() for r in reviewers}
     found: Dict[str, dict] = {}
     for r in sorted(reviews, key=lambda r: r.get("submitted_at") or ""):
@@ -231,8 +227,65 @@ def latest_verdicts(reviews: List[dict], head_sha: str, reviewers: Iterable[str]
             continue
         v = verdict((r.get("body") or "").splitlines()[0] if r.get("body") else "")
         if v:
-            found[v[0]] = {"verdict": v[1], "current": r.get("commit_id") == head_sha, "at": r.get("submitted_at")}
+            found[v[0]] = dict(r, verdict=v[1])
     return found
+
+
+def latest_verdicts(reviews: List[dict], head_sha: str, reviewers: Iterable[str] = ()) -> Dict[str, dict]:
+    """Newest verdict per role; `current` is False when it was given on an older commit than the head.
+
+    Only submitted comment reviews count (a pending draft does not). When `reviewers` is set — the logins of a
+    separate reviewing account — verdicts from anyone else are ignored, so a developer cannot approve itself.
+    """
+    return {role: {"verdict": r["verdict"], "current": r.get("commit_id") == head_sha, "at": r.get("submitted_at")}
+            for role, r in _counted_reviews(reviews, reviewers).items()}
+
+
+FOLLOW_UPS_HEADING = "follow-ups to file:"
+FOLLOW_UPS_PER_VERDICT = 5
+FOLLOW_UPS_PER_STEP = 10
+FOLLOW_UP_TITLE_MAX = 100
+FOLLOW_UP_DETAIL_MAX = 2000
+_FOLLOW_UP = re.compile(r"^- (finding (critical|high|medium|low)|chore):\s*(.+)$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085\u2028\u2029]")
+
+
+def follow_ups(reviews: List[dict], head_sha: str, reviewers: Iterable[str], required: Iterable[str]) -> dict:
+    """The *Follow-ups to file* entries of the verdicts the gate counts — an allowed author's newest verdict of a
+    required role, on the current head — capped per verdict and in total; the rest is only counted (`dropped`).
+    Kind and severity are enums; the title is one line, clipped; no label is taken from the text: `security` comes
+    only from a SECURITY verdict's finding, `release-blocker` never (the owner or triage sets it)."""
+    entries: List[dict] = []
+    dropped = 0
+    counted = _counted_reviews(reviews, reviewers)
+    for role in [r for r in ROLES if r in set(required)]:
+        r = counted.get(role)
+        if not r or r.get("commit_id") != head_sha:
+            continue
+        lines = (r.get("body") or "").splitlines()
+        start = next((i for i, line in enumerate(lines) if line.strip().lower() == FOLLOW_UPS_HEADING), None)
+        if start is None:
+            continue
+        taken = 0
+        current: Optional[dict] = None
+        for line in lines[start + 1:]:
+            match = _FOLLOW_UP.match(line.strip())
+            if match:
+                current = None
+                if taken >= FOLLOW_UPS_PER_VERDICT or len(entries) >= FOLLOW_UPS_PER_STEP:
+                    dropped += 1
+                    continue
+                kind = "finding" if match.group(2) else "chore"
+                title = _CONTROL.sub(" ", match.group(3)).strip()[:FOLLOW_UP_TITLE_MAX]
+                current = {"role": role, "kind": kind, "severity": match.group(2), "title": title, "detail": "",
+                           "labels": ["security"] if role == "SECURITY" and kind == "finding" else []}
+                entries.append(current)
+                taken += 1
+            elif current is not None and line.startswith((" ", "\t")) and line.strip():
+                current["detail"] = (current["detail"] + line.strip() + "\n")[:FOLLOW_UP_DETAIL_MAX]
+            elif line.strip() and not line.startswith((" ", "\t")):
+                break
+    return {"head_sha": head_sha, "entries": entries, "dropped": dropped}
 
 
 def allowed_reviewers(configured: List[str], review_bot: Optional[str],

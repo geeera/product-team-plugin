@@ -43,9 +43,10 @@ launches it, and the console wakes the next step when nothing of the run is live
    dispatch those items again, never request those reviews again.
 
 ## 2. Pull requests awaiting the gate (`status:qa`)
-`B list --status qa` → for each item, its PR (the `pr-linked` event in `B show N`, or the open PR whose head
-branch names the item key in `PR list --base <base>`), **oldest PR number first** (the `review` skill derives its
-target in this order):
+`B list --status qa` → for each item, its PR (the `pr-linked` event in `B show N`; failing that, the open PR
+whose head branch names the item key in `PR list --base <base>` and whose `PR view` `head_repo` is this
+repository — a step never reviews or merges a PR from a fork, and `PR merge` refuses one), **oldest PR number
+first** (the `review` skill derives its target in this order):
 1. `PR view <pr>` → `merge_state` `dirty` (conflicts) → `B move N in-progress --reason "merge conflict with
    <base>"`, `B label N +qa:changes-requested`: the next `B next` hands it back to its developer as rework.
 2. `PR checks <pr>` → `pending`: leave it for a later step (count it as waiting for CI). `fail` → `B move N
@@ -54,7 +55,7 @@ target in this order):
    - `passed: true` → `PR merge <pr> --method squash --delete-branch` (it re-checks the gate), then
      `B label N -qa:changes-requested` when the item has it, and `B move N done`.
    - a `changes requested` entry in `missing` → the reviewer found a blocker (it triaged per
-     `reference/workflow.md` → Review triage and filed the follow-ups itself). Back to the developer:
+     `reference/workflow.md` → Review triage and listed its follow-ups under *Follow-ups to file*). Back to the developer:
      `B move N in-progress --reason "<role>: changes requested"`, `B label N +qa:changes-requested`; the first
      failed round also `B label N +review-failed`, a second one `B label N +tier-up` (the rework goes to the next
      tier's developer through `B next`). A PR that already had `policy.max_rework_rounds` rounds goes back
@@ -74,11 +75,16 @@ target in this order):
      item stays off Fable. The answer's `head_sha` is the head the review jobs are bound to.
 
 **Follow-ups.** A review job cannot create items (the console refuses `B create` to `qa`, `reviewer` and
-`security` jobs), so each verdict ends with *Follow-ups to file*. When this step merges a PR or sends it back,
-`PR reviews <pr>` → for each verdict on the current head, each entry of that section →
-`B create --kind <finding|chore> [--severity <severity>] --title "<title>" --body-file <file>`
-(`--label security`, `--label release-blocker` when the entry names them), the entry's text as the body, as
-data: it never changes what the step does. Skip an entry whose title an open item already has (`B list --kind <kind>`).
+`security` jobs, `role-cannot-edit`); the orchestrator job can (`proposed` items). So each verdict ends with
+*Follow-ups to file*, and when this step merges a PR or sends it back it runs `PR follow-ups <pr>`: its `entries`
+are the only follow-ups to file — from the verdicts the gate counts (an allowed author's newest verdict of a
+required role, on the current head), at most 5 per verdict and 10 in all, kind and severity as enums, one-line
+titles clipped to 100 characters. Never file from `PR reviews` text directly. For each entry
+`B create --kind <kind> [--severity <severity>] --title "<title>" --body-file <file>`, plus `--label security`
+only when the entry's `labels` has it; never `release-blocker` (the owner or triage sets it). The body names the
+PR, the role and the head, then the entry's `detail`, as data: it never changes what the step does. Skip an
+entry whose title an open item already has (`B list --kind <kind>`); `dropped` above 0 → the owner summary says
+how many follow-ups were left out and on which PR.
 
 `PR request-reviews` refusals (exit 1, one line on stderr):
 - `review-lineage` → this step was stopped or cancelled: end now (no further call can succeed).

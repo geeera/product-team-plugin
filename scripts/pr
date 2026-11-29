@@ -34,6 +34,10 @@
                        each bound to the head SHA the console holds; the orchestrator job only. A repeat while those
                        jobs are live answers them, a new head gets new ones. Roles and the number are checked here
                        first; the note is data for the reviewer, never a credential
+  pr follow-ups N       the *Follow-ups to file* entries of the verdicts `pr gate` counts (an allowed author's
+                       newest verdict of a required role, on the current head): at most 5 per verdict and 10 in
+                       all (`dropped` counts the rest); kind and severity enums, one-line titles clipped to 100
+                       characters, `security` only for a SECURITY finding, never `release-blocker`
   pr review-context --role reviewer|qa|security
                        how much of the repository a reviewing agent reads: `diff` (pr diff, pr files and the item's
                        criteria only) when the console's team config sets cost.reviewer_context: diff under api_key,
@@ -100,6 +104,7 @@ def view(repo: str, n: int) -> dict:
         "number": pr["number"], "title": pr["title"], "url": pr["html_url"], "state": pr["state"],
         "merged": pr.get("merged", False), "draft": pr.get("draft", False),
         "base": pr["base"]["ref"], "head": pr["head"]["ref"], "head_sha": pr["head"]["sha"],
+        "head_repo": ((pr["head"].get("repo") or {}).get("full_name")),
         # GitHub computes mergeability lazily: null means "ask again in a moment".
         "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeable_state"),
     }
@@ -313,6 +318,16 @@ def gate(repo: str, n: int) -> dict:
         result["missing"].insert(0, f"CI: {result['ci']['state']}")
         result["passed"] = False
     return result
+
+
+def follow_ups(repo: str, n: int) -> dict:
+    """The follow-ups the step may file for PR n: only from the verdicts this gate counts (review.follow_ups)."""
+    result = gate(repo, n)
+    if "head_sha" not in result:
+        sys.exit(f"pr follow-ups: the gate could not judge #{n}: " + "; ".join(result["missing"]))
+    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+    return dict(review.follow_ups(reviews, result["head_sha"], result.get("reviewers") or [], result["required"]),
+                pr=n)
 
 
 def review_context(role: str) -> dict:
@@ -613,7 +628,8 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create"); c.add_argument("--base", required=True); c.add_argument("--head", required=True)
     c.add_argument("--title", required=True); c.add_argument("--body"); c.add_argument("--body-file")
-    for name in ("view", "checks", "diff", "reviews", "update-branch", "files", "security-check", "gate"):
+    for name in ("view", "checks", "diff", "reviews", "update-branch", "files", "security-check", "gate",
+                 "follow-ups"):
         sub.add_parser(name).add_argument("number", type=int)
     lp = sub.add_parser("link-pr"); lp.add_argument("number", type=int); lp.add_argument("--item")
     r = sub.add_parser("review"); r.add_argument("number", type=int); r.add_argument("--commit", required=True)
@@ -670,8 +686,11 @@ def main() -> None:
                         {"event": "COMMENT", "body": body_arg(args), "commit_id": args.commit}, auth=gh.review_token())
             out({"id": rv["id"], "url": rv.get("html_url")})
         elif args.cmd == "reviews":
-            out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"), "body": r.get("body") or ""}
+            out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"),
+                  "commit_id": r.get("commit_id"), "body": r.get("body") or ""}
                  for r in gh.api_list(f"repos/{repo}/pulls/{args.number}/reviews?per_page=100")])
+        elif args.cmd == "follow-ups":
+            out(follow_ups(repo, args.number))
         elif args.cmd == "update-branch":
             head = view(repo, args.number)["head_sha"]
             out(gh.api(f"repos/{repo}/pulls/{args.number}/update-branch", "PUT", {"expected_head_sha": head}))
@@ -709,6 +728,9 @@ def main() -> None:
                     sys.exit(f"refusing to merge #{args.number}: CI is {state['state']} {state['failing'] or state['pending']}")
                 judged_base, judged_head_sha = info["base"], info["head_sha"]
             else:
+                if info.get("head_repo") != repo:
+                    sys.exit(f"refusing to merge #{args.number}: the head branch lives in "
+                             f"{info.get('head_repo') or 'a deleted fork'}, not {repo}")
                 result = gate(repo, args.number)
                 if not result["passed"]:
                     sys.exit(f"refusing to merge #{args.number}: " + "; ".join(result["missing"]))

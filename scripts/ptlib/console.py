@@ -736,8 +736,9 @@ def check_review_input(pr: Any, roles: List[str], note: Optional[str]) -> None:
 
 
 def request_reviews(pr: int, roles: List[str], note: Optional[str] = None) -> Dict[str, Any]:
-    """`POST …/prs/:number/reviews` (#612) → {number, head_sha, jobs}: the review jobs of these roles on the head the
-    console holds, the live ones a repeat answers included. Only the orchestrator job may ask (the route matrix)."""
+    """`POST …/prs/:number/reviews` (#612) → {number, head_sha, jobs}: the review jobs of these roles on the head
+    the console holds, the live ones a repeat answers included. Only the orchestrator job may ask (the route
+    matrix)."""
     check_review_input(pr, roles, note)
     dto, _ = request("POST", project_path("prs", pr, "reviews"),
                      {"roles": roles, **({} if note is None else {"note": note})})

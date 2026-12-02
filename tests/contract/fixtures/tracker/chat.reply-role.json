@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/replies",
+  "as": {
+    "kind": "job",
+    "role": "dev",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/replies",
+    "body": {
+      "body": "Done.",
+      "clientKey": "reply-0001"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "type": "https://team-console/problems/chat-reply-role",
+      "title": "Forbidden",
+      "status": 403,
+      "instance": "request-id",
+      "detail": "PM replies are written by the project’s chat job",
+      "reason": "dev"
+    }
+  }
+}

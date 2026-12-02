@@ -78,7 +78,7 @@ class FollowUpsTest(unittest.TestCase):
     def test_the_cli_reads_the_gate_and_prints_the_entries(self):
         gate = {"passed": True, "missing": [], "required": ["QA"], "head_sha": "head1", "reviewers": []}
         reviews = [review_row("QA: APPROVED\n\nFollow-ups to file:\n- chore: tidy", login="anyone")]
-        with mock.patch.object(pr.gh, "repo", return_value="o/r"), mock.patch.object(pr, "gate", return_value=gate), \
+        with mock.patch.object(pr.gh, "repo", return_value="o/r"), mock.patch.object(pr, "github_gate", return_value=gate), \
                 mock.patch.object(pr.gh, "api_list", return_value=reviews), \
                 mock.patch.object(sys, "argv", ["pr", "follow-ups", "5"]), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:

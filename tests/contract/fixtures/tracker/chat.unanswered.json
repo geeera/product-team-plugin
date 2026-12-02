@@ -1,0 +1,28 @@
+{
+  "route": "GET /api/v1/projects/:slug/chat/unanswered",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": []
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/chat/unanswered"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "messages": [
+        {
+          "id": "00000000000000000000000001",
+          "authorKind": "owner",
+          "authorUserId": null,
+          "jobId": null,
+          "body": "What is left in the sprint?",
+          "createdAt": "2026-11-12T10:00:00.000Z"
+        }
+      ],
+      "lastReplyId": null
+    }
+  }
+}

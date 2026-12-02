@@ -21,7 +21,8 @@
         "running": 0,
         "finished": 0,
         "failed": 0
-      }
+      },
+      "waitReason": null
     }
   }
 }

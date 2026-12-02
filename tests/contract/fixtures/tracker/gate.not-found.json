@@ -1,0 +1,22 @@
+{
+  "route": "GET /api/v1/projects/:slug/prs/:number/gate",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/prs/99/gate"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "type": "https://team-console/problems/pull-request-not-found",
+      "title": "Not found",
+      "status": 404,
+      "instance": "request-id",
+      "detail": "The console holds no such pull request"
+    }
+  }
+}

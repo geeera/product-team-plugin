@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/replies",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/replies",
+    "body": {
+      "body": "Two items left: **TC-12** and TC-14.",
+      "clientKey": "reply-0001"
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "00000000000000000000000001",
+      "authorKind": "pm",
+      "authorUserId": null,
+      "jobId": "00000000000000000000000001",
+      "body": "Two items left: **TC-12** and TC-14.",
+      "createdAt": "2026-11-12T10:00:00.000Z"
+    }
+  }
+}

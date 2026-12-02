@@ -26,7 +26,8 @@
 # The console-run section (#1040) runs when TC_CHECKOUT names that checkout: it stands in for the runner's claim
 # with SQL there, and links a PR the GitHub mock serves, so point the project at the mock's repository first:
 #   UPDATE projects SET repo = 'geeera/team-console', repo_id = 900001, installation_id = 1001 WHERE slug = 'tc'
-# RUN_LOCAL_ONLY=console-run skips the sections before it. The run to the merge (#1041) also starts
+# RUN_LOCAL_ONLY=console-run skips the sections before it. The review children (#1105) run behind
+# tests/contract/runner-stand-in.py (a job socket that signs with a role key it registers) with real job tokens. The run to the merge (#1041) also starts
 # tests/contract/github-mock.py on RUN_LOCAL_GITHUB_PORT (26790) and needs python3 with `cryptography` for the
 # runner key that signs the finishes.
 set -euo pipefail
@@ -270,6 +271,52 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
     local code=$?; echo; return $code
   }
   live_step() { owner GET orchestration | field liveStepId; }
+  # Signed verdicts (#1105): a claimed job with a real job token (tcj_, its hash in jobs.token_hash) behind
+  # tests/contract/runner-stand-in.py, which serves the job socket as the runner would — `/ops/sign-verdict` with a
+  # role key it registers through `POST /runner/keys`, the API with the token plus the runner's JWT.
+  SOCKS="$(mktemp -d /tmp/tc-rl.XXXXXX)"; STAND_IN_PIDS=()
+  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; for p in "${STAND_IN_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "$KEYFILE" "$MOCK_LOG" "$SOCKS"' EXIT
+  claim_token() {  # job: the claim with a real job token; prints the token
+    local token
+    token="tcj_$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+    d1 "UPDATE jobs SET state = 'running', runner_id = '$RUNNER',
+        token_hash = '$(python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$token")',
+        claimed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), started_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        lease_until = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+5 minutes') WHERE id = '$1'"
+    echo "$token"
+  }
+  stand_in() {  # job token [role pr head]: starts the stand-in socket for that job; prints its path
+    local sock="$SOCKS/$1.sock" config="$SOCKS/$1.json" ready=""
+    python3 -c '
+import json, sys
+job, token, role, pr, head, api, runner, key, project, out = sys.argv[1:11]
+json.dump({"api": api, "project": project, "runner": runner, "runner_key": key, "job": job, "token": token,
+           "role": role or None, "pr_ref": f"github:geeera/team-console#{pr}" if pr else None, "head_sha": head or None,
+           "audience": "team-console:local"}, open(out, "w"))
+' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${TC_API_URL%/api/v1}" "$RUNNER" "$KEYFILE" "$TC_PROJECT" "$config"
+    python3 "$ROOT/tests/contract/runner-stand-in.py" "$sock" "$config" > "$SOCKS/$1.out" 2>>"$SOCKS/stand-in.log" &
+    STAND_IN_PIDS+=($!)
+    for _ in $(seq 1 30); do grep -q '^ready' "$SOCKS/$1.out" 2>/dev/null && ready=1 && break; sleep 0.2; done
+    [[ -n "$ready" ]] || { echo "stand-in for $1 did not start" >&2; cat "$SOCKS/stand-in.log" >&2; return 1; }
+    echo "stand-in for job $1: $(cat "$SOCKS/$1.out") (role key id)" >&2
+    echo "$sock"
+  }
+  sock_pr() {  # sock token job args…: `pr` as a token-holding job behind its socket, against the GitHub mock
+    local sock="$1" token="$2" job="$3"; shift 3
+    echo "--- job ${job} over its socket: pr $* ---" >&2
+    env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID -u PT_REVIEW_APP_KEY_FILE \
+      -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock PT_GITHUB_API="http://127.0.0.1:$MOCK_PORT" \
+      PT_REPO=geeera/team-console TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" \
+      TC_JOB_ID="$job" TC_JOB_TOKEN="$token" python3 "$SCRIPTS/pr" "$@"
+    local code=$?; echo; return $code
+  }
+  sock_backlog() {  # sock token job args…
+    local sock="$1" token="$2" job="$3"; shift 3
+    echo "--- job ${job} over its socket: backlog $* ---"
+    TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
+      python3 "$SCRIPTS/backlog" "$@"
+    echo
+  }
 
   echo "--- owner: an approved item, Start ---"
   ITEM="$(owner POST items '{"title":"run-local review and merge","body":"Created by run-local.sh; safe to delete.","kind":"chore","status":"approved","labels":[]}')"
@@ -286,6 +333,12 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
   echo "--- the task child links its PR and hands it to review; its finish wakes step 2 ---"
   claim "$CHILD"
   as_job dev "$N" "$CHILD" link "$KEY"
+  # The console's mirror of the PR, as the hooks Worker would leave it (#1105): CI green on the head, and a head
+  # branch naming the item (the console's gate blocks a head that names no linked item, #537 item 2; the mock's
+  # PR branch names none).
+  d1 "UPDATE pull_requests SET ci_state = 'success', ci_stale = 0,
+      head_ref = 'feature/$(tr '[:upper:]' '[:lower:]' <<<"$KEY")-run-local'
+      WHERE project_slug = '$TC_PROJECT' AND number = $PR_NUMBER"
   as_job dev "$N" "$CHILD" python3 "$SCRIPTS/backlog" move "$N" qa
   finish "$CHILD"
   owner GET orchestration; echo
@@ -313,20 +366,23 @@ print(",".join(names[m.split(":")[0]] for m in missing
   gh_pr orchestrator "" "$STEP2" request-reviews "$PR_NUMBER" --roles security \
     || echo "(exit $?, review-lineage as expected: step 2 is finished)"
 
-  echo "--- the review children: each reads itself, derives its target, posts its verdict on the head ---"
+  echo "--- the review children: each reads its target (JobDto.review), signs its verdict through its runner ---"
+  echo "--- socket, records the verdict row and posts the GitHub review beside it (#1105) ---"
   for pair in "qa:$QA_JOB:QA" "reviewer:$REVIEWER_JOB:REVIEW"; do
     IFS=: read -r role job verdict <<<"$pair"
-    claim "$job"
-    as_job "$role" "" "$job" python3 "$SCRIPTS/backlog" job
-    gh_pr "$role" "" "$job" view "$PR_NUMBER"
-    gh_pr "$role" "" "$job" gate "$PR_NUMBER" | python3 -c '
-import json, sys
-gate = json.load(sys.stdin)
-print(json.dumps({"head_sha": gate["head_sha"], "required": gate["required"], "missing": gate["missing"]}))' || true
-    as_job "$role" "" "$job" python3 "$SCRIPTS/backlog" create --kind chore \
+    JOB_TOKEN="$(claim_token "$job")"
+    SOCK="$(stand_in "$job" "$JOB_TOKEN" "$role" "$PR_NUMBER" "$PR_SHA")"
+    sock_backlog "$SOCK" "$JOB_TOKEN" "$job" job
+    sock_pr "$SOCK" "$JOB_TOKEN" "$job" view "$PR_NUMBER"
+    sock_backlog "$SOCK" "$JOB_TOKEN" "$job" create --kind chore \
       --title "run-local follow-up from $role" --body "A follow-up a review filed; safe to delete." \
       || echo "(exit $?: a review role may not create items; the verdict lists it under Follow-ups to file)"
-    gh_pr "$role" "" "$job" review "$PR_NUMBER" --commit "$PR_SHA" \
+    echo "--- refusals first: another role's verdict line, another head (nothing is signed or posted) ---"
+    sock_pr "$SOCK" "$JOB_TOKEN" "$job" review "$PR_NUMBER" --commit "$PR_SHA" \
+      --body "SECURITY: APPROVED" || echo "(exit $?, refused locally as expected)"
+    sock_pr "$SOCK" "$JOB_TOKEN" "$job" review "$PR_NUMBER" --commit "$(printf 'f%.0s' {1..40})" \
+      --body "$verdict: APPROVED" || echo "(exit $?, refused locally as expected)"
+    sock_pr "$SOCK" "$JOB_TOKEN" "$job" review "$PR_NUMBER" --commit "$PR_SHA" \
       --body "$verdict: APPROVED
 1. follow-up: run-local review, nothing blocking.
 
@@ -334,16 +390,32 @@ Follow-ups to file:
 - chore: run-local follow-up from $role"
     finish "$job"
   done
+  echo "--- the console's verdict rows ---"
+  (cd "$TC_CHECKOUT" && npx wrangler d1 execute team-console-dev --local --persist-to .wrangler/state \
+    --config apps/api/wrangler.jsonc --env dev --json --command "SELECT pr_number, role, verdict, head_sha,
+    role_key_id, length(signature) AS signature_chars FROM verdicts WHERE project_slug = '$TC_PROJECT'
+    ORDER BY created_at" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)[0]["results"]))')
   owner GET orchestration; echo
 
   echo "--- step 3: gate passed → merge → done → the run ends ---"
-  STEP3="$(live_step)"; claim "$STEP3"; echo "step 3 $STEP3 claimed (stand-in)"
-  as_job orchestrator "" "$STEP3" python3 "$SCRIPTS/backlog" children --previous
-  gh_pr orchestrator "" "$STEP3" gate "$PR_NUMBER" | python3 -c '
+  STEP3="$(live_step)"; STEP3_TOKEN="$(claim_token "$STEP3")"; echo "step 3 $STEP3 claimed (stand-in, job token)"
+  STEP3_SOCK="$(stand_in "$STEP3" "$STEP3_TOKEN")"
+  sock_backlog "$STEP3_SOCK" "$STEP3_TOKEN" "$STEP3" children --previous
+  gate_view() { python3 -c '
 import json, sys
 gate = json.load(sys.stdin)
-print(json.dumps({k: gate[k] for k in ("passed", "required", "missing", "head_sha", "verdicts")}))'
-  gh_pr orchestrator "" "$STEP3" merge "$PR_NUMBER" --method squash --delete-branch
+print(json.dumps({k: gate.get(k) for k in ("passed", "required", "missing", "head_sha", "verdicts", "source",
+                                           "gate_source", "gate_shadow")}))'; }
+  echo "--- gate_source github (the default): the GitHub-era gate decides, the console's is its shadow ---"
+  sock_pr "$STEP3_SOCK" "$STEP3_TOKEN" "$STEP3" gate "$PR_NUMBER" | gate_view
+  echo "--- the shadow notice on step 3's run log ---"
+  owner GET "jobs/$STEP3/events" | python3 -c '
+import json, sys
+print(json.dumps([e["payload"] for e in json.load(sys.stdin)["events"] if e["kind"] == "notice"]))'
+  echo "--- owner: gate_source console; the console's gate (verdict rows) decides ---"
+  owner PUT gate-source '{"gateSource":"console"}'; echo
+  sock_pr "$STEP3_SOCK" "$STEP3_TOKEN" "$STEP3" gate "$PR_NUMBER" | gate_view
+  sock_pr "$STEP3_SOCK" "$STEP3_TOKEN" "$STEP3" merge "$PR_NUMBER" --method squash --delete-branch
   echo "--- the step files the follow-ups the verdicts list (as data) ---"
   # The orchestrator job may create (proposed) items; a review job may not (role-cannot-edit above).
   gh_pr orchestrator "" "$STEP3" follow-ups "$PR_NUMBER"

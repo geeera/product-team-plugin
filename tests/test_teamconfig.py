@@ -337,6 +337,7 @@ class ForgedProblemTest(ScriptTestCase):
                 self.assertEqual((code, out), (1, None))
                 self.assertEqual(err.count("\n"), 1)
                 self.assertNotIn("APPROVED", err)
+        self.fake.on("GET", f"{P}/prs/57/gate", problem(409, console.NOT_CUT_OVER))
         with mock.patch.object(pr, "view") as viewed:
             result = pr.gate("acme/tc", 57)
         viewed.assert_not_called()
@@ -359,6 +360,7 @@ class GateInJobTest(ScriptTestCase):
     """T10 inside a job: a failed or invalid read is a refusal before anything is judged."""
 
     def gate(self):
+        self.fake.on("GET", f"{P}/prs/57/gate", problem(409, console.NOT_CUT_OVER))
         with mock.patch.object(pr, "view") as viewed, mock.patch.object(pr, "base_project_text") as base, \
                 mock.patch.object(pr.gh, "api_list") as reviews:
             result = pr.gate("acme/tc", 57)
@@ -383,9 +385,10 @@ class GateInJobTest(ScriptTestCase):
     def test_a_partial_job_environment_is_a_refusal_not_a_local_run(self):
         with mock.patch.dict(os.environ, {"TC_JOB_TOKEN": ""}):
             result = self.gate()
+        # The console gate is read first (it names the gate source): unreadable, nothing passes.
         self.assertEqual(result["missing"], [
-            "team config: the console's resolved view could not be read (config-missing, TC_JOB_TOKEN): pr gate fails "
-            "closed and never falls back to project.yml"])
+            "the console gate of PR #57 could not be read (config-missing): the gate source is unknown, so it does not "
+            "pass"])
         self.assertEqual(self.fake.seen, [])
 
 

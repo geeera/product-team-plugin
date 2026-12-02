@@ -57,3 +57,8 @@ jobs:
       - run: diff -rq tests/contract/fixtures/tracker team-console/apps/api/fixtures/tracker
       # team-console#686: the resolved team-config view the plugin checks (ADR 0009 d.10).
       - run: diff -rq tests/contract/fixtures/team-config team-console/apps/api/fixtures/team-config
+      # team-console#1105: the gate's golden fixtures, produced from this plugin by libs/worker/gate/fixtures/generate.py
+      # (#1103); tests/test_gate_parity.py replays them against ptlib/review.py and `pr gate`.
+      - run: |
+          diff -q tests/contract/fixtures/gate/review.json team-console/libs/worker/gate/fixtures/review.json
+          diff -q tests/contract/fixtures/gate/pr-gate.json team-console/libs/worker/gate/fixtures/pr-gate.json

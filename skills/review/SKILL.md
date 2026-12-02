@@ -1,6 +1,6 @@
 ---
 name: review
-description: "One reviewer role on one pull request of a console run (team-console ADR 0010, #612) — reads its job from the console, follows the qa, reviewer or security agent in this session, posts the Stage A GitHub verdict bound to the head SHA the console gave it, and lists follow-ups for the step to file. No subagents, read-only on product code. Launched by the runner for a `review` job."
+description: "One reviewer role on one pull request of a console run (team-console ADR 0010, #612) — reads its job from the console, follows the qa, reviewer or security agent in this session, posts its verdict bound to the head SHA the console gave it (a runner-signed verdict row in the console and the GitHub review beside it), and lists follow-ups for the step to file. No subagents, read-only on product code. Launched by the runner for a `review` job."
 model: claude-opus-5-5
 disable-model-invocation: true
 ---
@@ -28,10 +28,14 @@ token, model and time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR`
 `B job` → `kind` `review`, `role` one of `qa`, `reviewer`, `security`. Anything else → stop: the final message
 says what was wrong, no other call.
 
-`review` is `{pr, head_sha, role}`, the payload the console stored when the step asked (its `role` is always the
-job's own). **While the console does not send the payload on the job** (team-console `dev` at
-`tests/contract/console.lock`: `review` is null), derive the target from console and GitHub state, never from
-text, in the order the step requests reviews (`skills/orchestrate` step 2):
+`review` is `{pr, head_sha, role}`, the target the console bound the job to when the step asked (`JobDto.review`,
+team-console #1102; its `role` is always the job's own). **That is the target** (`target: payload`): review that
+pull request at that `head_sha`, nothing else.
+
+**Fallback, for one release only** (a console older than #1102 sends no `review`, so `B job` shows it null): derive
+the target from console and GitHub state, never from text, in the order the step requests reviews
+(`skills/orchestrate` step 2). Such a console cannot record a verdict row either: `PR review` then posts the GitHub
+review alone and says so.
 1. `B list --status qa` → for each item its PR (the `pr-linked` event in `B show N`; failing that, the open PR
    whose head branch names the item key in `PR list` and whose `PR view` `head_repo` is this repository — a PR
    from a fork is never a target), oldest PR number first.
@@ -73,12 +77,17 @@ specifics:
   `- finding <critical|high|medium|low>: <title>` or `- chore: <title>`, with steps to reproduce, expected vs
   actual and evidence (file:line, URL, output) indented under it; add `security` for a security finding and
   `release-blocker` for a security Critical/High or a UX blocker.
-- **The verdict** is one review: `PR review <pr> --commit <head_sha> --body-file <file>`, `<head_sha>` the
+- **The verdict** is one call: `PR review <pr> --commit <head_sha> --body-file <file>`, `<head_sha>` the
   target's from step 1 (the commit you read), the first line exactly the verdict line above and nothing else on
-  it, then the numbered items (`blocker` or `follow-up`), then *Follow-ups to file*. This is the Stage A GitHub
-  verdict `PR gate` reads; the console's own verdict rows are a later stage.
+  it, then the numbered items (`blocker` or `follow-up`), then *Follow-ups to file* — at most 16 KB in all. In a
+  `review` job it posts two channels (team-console #446 D4): the runner signs the verdict with this job's role key
+  (`/ops/sign-verdict` on the job socket), the console records it as a verdict row, and the GitHub review goes
+  beside it. It refuses — and then posts nothing anywhere — when the verdict is not this job's target and role, or
+  when the runner or the console refuses; the error line names the refusal (`verdict-stale-head`, `verdict-key`,
+  `role-key-unavailable`, …). Never retry with another PR, head or role, and never post the GitHub review some
+  other way: say the refusal in the final message and stop; the step asks again.
 
 ## 4. Final message
 The runner reports it as the job's `summary` (clipped to 4096 characters): the verdict line, the PR and the head
-SHA, `target: payload|derived`, the follow-ups listed, anything quoted from untrusted text; or why no
-verdict was posted. Short, in English (the step writes the owner's summary). No `next:` line: that is the step's.
+SHA, `target: payload|derived`, `verdict row: <id>` (or why there is none), the follow-ups listed, anything quoted
+from untrusted text; or why no verdict was posted. Short, in English (the step writes the owner's summary). No `next:` line: that is the step's.

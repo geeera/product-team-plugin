@@ -6,6 +6,26 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Feature: signed verdicts and the console gate (team-console#1105, #446 Phase 2-C S4).** `pr review` in a
+  console `review` job posts two channels (owner decision D4): it asks the runner to sign the verdict with the job's
+  role key (`/ops/sign-verdict` on `TC_RUNNER_SOCKET`), records it as a verdict row (`POST …/prs/:number/verdicts`)
+  and posts the GitHub review beside it. The verdict must be the job's own target and role (`JobDto.review`) and at
+  most 16 KB; any refusal of the runner (`verdict-invalid`, `verdict-token`, `verdict-kind`, `verdict-role`,
+  `verdict-binding`, `role-key-unavailable`, `not-yet`, `proxy-*`) or of the route (its 17 slugs, `verdict-role` to
+  `verdict-stale-head`) is one explained line with exit 1, and then nothing is posted anywhere; outside a review
+  job it posts the GitHub review alone, as before. `pr gate` inside a job reads the console's gate first
+  (`GET …/prs/:number/gate`), which names the project's `gate_source`: `console` makes it the gate (a thin read,
+  the same JSON keys); `github` (the default) keeps the GitHub-era gate deciding, prints
+  `gate-shadow: agree|mismatch(<keys>)`, adds `gate_shadow` to its JSON, posts a `notice` on the job's run log,
+  and never passes on a mismatch. A console gate it cannot read passes nothing (the source is unknown); only a
+  project still on GitHub Issues keeps the GitHub gate (`gate_shadow: unavailable(tracker-not-cut-over)`).
+  `pr merge` obeys that gate and keeps #745's base and head pin; `pr follow-ups` still reads the GitHub reviews.
+  `skills/review` takes its target from `JobDto.review` (`target: payload`); the derived target stays as a fallback
+  for one release. **Breaking (scripts):** `backlog job`'s `review` now comes from `JobDto.review`, not `payload`.
+  The gate's golden fixtures are vendored from team-console `libs/worker/gate/fixtures` (#1103) and replayed by
+  `tests/test_gate_parity.py` against `ptlib/review.py` and `pr gate`; CI diffs them at the lock.
+  `tests/contract/console.lock` is bumped to team-console `44e8ad1c` with the tracker fixtures re-vendored
+  (team-console#1129).
 - **Feature: a console run reviews and merges by itself (team-console#1041, #633 slice 1c).** New
   `pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]` (`POST …/prs/:number/reviews`, #612): one
   `review` job per role, bound to the head SHA the console holds; roles, the number and the note are checked

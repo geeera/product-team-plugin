@@ -27,7 +27,7 @@
           "state": "queued",
           "items": [],
           "priority": 1,
-          "requestedBy": "orchestrator",
+          "requestedBy": "job:00000000000000000000000001",
           "needsLocal": false,
           "dispatch": "pull",
           "runnerId": null,
@@ -38,7 +38,12 @@
           "leaseUntil": null,
           "startedAt": null,
           "finishedAt": null,
-          "result": null
+          "result": null,
+          "review": {
+            "pr": 57,
+            "head_sha": "5555555555555555555555555555555555555555",
+            "role": "qa"
+          }
         },
         {
           "id": "00000000000000000000000002",
@@ -48,7 +53,7 @@
           "state": "queued",
           "items": [],
           "priority": 1,
-          "requestedBy": "orchestrator",
+          "requestedBy": "job:00000000000000000000000001",
           "needsLocal": false,
           "dispatch": "pull",
           "runnerId": null,
@@ -59,7 +64,12 @@
           "leaseUntil": null,
           "startedAt": null,
           "finishedAt": null,
-          "result": null
+          "result": null,
+          "review": {
+            "pr": 57,
+            "head_sha": "5555555555555555555555555555555555555555",
+            "role": "reviewer"
+          }
         }
       ]
     }

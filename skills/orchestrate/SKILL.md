@@ -54,6 +54,10 @@ first** (the `review` skill derives its target in this order):
 3. Green → `PR gate <pr>`:
    - `passed: true` → `PR merge <pr> --method squash --delete-branch` (it re-checks the gate), then
      `B label N -qa:changes-requested` when the item has it, and `B move N done`.
+   - a `gate-shadow: mismatch(<keys>)` entry in `missing` → the GitHub-era gate and the console's verdict rows
+     disagree (team-console #446: while the project's `gate_source` is `github` the console's gate is a shadow,
+     and a mismatch never passes). Merge nothing, request nothing for it: name the PR and the keys in the owner
+     summary (`next: owner` when nothing else is left).
    - a `changes requested` entry in `missing` → the reviewer found a blocker (it triaged per
      `reference/workflow.md` → Review triage and listed its follow-ups under *Follow-ups to file*). Back to the developer:
      `B move N in-progress --reason "<role>: changes requested"`, `B label N +qa:changes-requested`; the first

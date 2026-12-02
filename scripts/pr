@@ -7,7 +7,11 @@
   pr diff N            the unified diff (for review)
   pr review N --commit SHA (--body B | --body-file F)
                        a review comment bound to the commit that was reviewed (take SHA from `pr view` before
-                       reviewing). First line exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`
+                       reviewing). First line exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`.
+                       In a console `review` job also the verdict row (team-console#1105): the verdict must be the
+                       job's target and role (`JobDto.review`), the runner signs it (`/ops/sign-verdict` on
+                       TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`), then the GitHub review is
+                       posted; a refusal of either posts nothing anywhere
   pr reviews N         review bodies, oldest first
   pr update-branch N   merge the base into the PR branch on GitHub (no force-push); fails on conflicts
   pr files N           changed paths
@@ -28,7 +32,12 @@
                        it cannot read or check is a refusal, never project.yml's review block; a drift between
                        project.yml and the console is a warning. Outside a console job: with `tracker: console` in
                        project.yml on the base branch it refuses to judge; without it (or `tracker: github`) it is
-                       the 0.11 gate on the base branch's `review:` block
+                       the 0.11 gate on the base branch's `review:` block.
+                       Inside a job the console's gate (`GET …/prs/N/gate`) is read first: with the project's
+                       `gate_source: console` it is the gate (same keys, verdict rows instead of GitHub reviews);
+                       with `github` (the default) it is a shadow — `gate-shadow: agree|mismatch(<keys>)` on stderr
+                       and in `gate_shadow`, a `notice` on the job's run log, and a mismatch never passes. A console
+                       gate it cannot read passes nothing; a project still on GitHub Issues keeps the GitHub gate
   pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]
                        ask the team console for one `review` job per role on PR N (`POST …/prs/N/reviews`, #612),
                        each bound to the head SHA the console holds; the orchestrator job only. A repeat while those
@@ -43,7 +52,8 @@
                        criteria only) when the console's team config sets cost.reviewer_context: diff under api_key,
                        for the reviewer only; `repo` for QA and security always, and whenever in doubt
   pr merge N --method squash|merge [--delete-branch] [--ci-only]
-                       refuses unless the gate passes. `squash` for feature/fix/hotfix PRs, `merge` for the
+                       refuses unless the gate passes (the console's with `gate_source: console`), and unless the
+                       base and head are still the ones it judged. `squash` for feature/fix/hotfix PRs, `merge` for the
                        stage cut, releases and back-merges (long-lived branches must keep shared history).
                        `--ci-only` skips the verdicts and is only for those branch operations and the
                        `chore/product-team-*` self-update PR

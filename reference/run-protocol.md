@@ -98,15 +98,20 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   the step runs `pr request-reviews <pr> --roles qa,reviewer,security` (only the missing ones;
   `POST …/prs/:number/reviews`, #612): one `review` job per role, a child of the step, bound to the head SHA the
   console holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the
-  `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting the
-  Stage A GitHub verdict with `pr review <pr> --commit <head_sha>`, triaging per `reference/workflow.md` →
+  `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting its
+  verdict with `pr review <pr> --commit <head_sha>` — signed by the runner with the job's role key and recorded as
+  a console verdict row, with the GitHub review beside it until Phase 6 (team-console #446) — triaging per
+  `reference/workflow.md` →
   Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
   items; the step that merges the PR or sends it back files `pr follow-ups <pr>` — only from the verdicts the gate
   counts, capped at 5 per verdict and 10 per step, no label from text but `security` on a SECURITY finding —
   with `backlog create`). It never edits, pushes
   or merges. The step that
   requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again and
-  merges on a pass. **Loop bound:** a review that already ran on the same PR, head and role and posted nothing
+  merges on a pass. `pr gate` follows the project's `gate_source`: `console` reads the console's gate
+  (`GET …/prs/:number/gate`) and `pr merge` obeys it; `github` (the default) keeps the GitHub-era gate deciding,
+  compares the console's beside it (`gate-shadow: agree|mismatch(<keys>)`, a `notice` on the job's run log) and
+  never passes on a mismatch. **Loop bound:** a review that already ran on the same PR, head and role and posted nothing
   is not requested again (`next: owner`); while the console sends no review payload on the job, a step after a
   `review` step whose review jobs all ended requests nothing until it has merged or sent something back.
 - **Wake.** The console, not a model, queues the next step when nothing of the run is live: after a child's

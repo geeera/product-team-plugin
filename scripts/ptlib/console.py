@@ -910,7 +910,8 @@ def verdict_refusal(exc: ConsoleError) -> Optional[str]:
                                    "has not synced it yet"),
         "pull-request-not-open": "the pull request is merged or closed (pull-request-not-open): no verdict counts",
         "pull-request-fork": "the head lives in a fork (pull-request-fork): the console records no verdict on it",
-        "verdict-invalid": f"the console refused the verdict's shape ({exc.field or 'body'}): {exc.detail}",
+        "verdict-invalid": f"the console refused the verdict's shape (verdict-invalid, {exc.field or 'body'}): "
+                           f"{exc.detail}",
         "verdict-not-canonical": ("the payload is not the text the runner signed (verdict-not-canonical): send its "
                                   "answer unchanged"),
         "body-secret": (f"the verdict carries a secret ({exc.kind or 'credential'}) (body-secret): remove it, sign "

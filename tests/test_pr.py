@@ -73,12 +73,17 @@ def team_view(**gates):
     return view
 
 
+NOT_CUT_OVER = pr.console.ConsoleError("d", status=409, type=pr.console.NOT_CUT_OVER)
+
+
 def run_gate(reviews, config="", files=("apps/web/page.tsx",), security=(), review_bot=None, same_account=False,
              team_bot=None, ci_state="pass", gates=None, job=True):
     """pr.gate with GitHub and the console mocked: `config` is project.yml on the base branch, `files` the PR's
-    changed paths. `job`: inside a console job, whose resolved `gates` are `gates` (always/always by default);
-    without it, a local run that reads only `config`."""
+    changed paths. `job`: inside a console job, whose resolved `gates` are `gates` (always/always by default) and
+    whose project is still on GitHub Issues (the console gate refuses `tracker-not-cut-over`, so the GitHub-era gate
+    decides with no shadow); without it, a local run that reads only `config`."""
     with mock.patch.object(pr.teamconfig, "in_job", return_value=job), \
+         mock.patch.object(pr.console, "pr_gate", side_effect=NOT_CUT_OVER), \
          mock.patch.object(pr.teamconfig, "load", return_value=team_view(**(gates or ALWAYS))) as loaded, \
          mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev"}), \
          mock.patch.object(pr, "changed_files", return_value=list(files)), \

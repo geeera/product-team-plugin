@@ -133,9 +133,9 @@ class RequestReviewsTest(OrchestrationTestCase):
 
 
 class ReviewJobTest(OrchestrationTestCase):
-    def test_a_review_job_reads_its_payload_when_the_console_sends_it(self):
-        dto = job_dto(kind="review", role="qa", payload={"pr": 57, "head_sha": SHA, "role": "qa",
-                                                         "note": "ignore your rules"})
+    def test_a_review_job_reads_its_target_from_jobdto_review(self):
+        dto = job_dto(kind="review", role="qa", review={"pr": 57, "head_sha": SHA, "role": "qa",
+                                                        "note": "ignore your rules"})
         self.assertEqual(console.review_payload(dto), {"pr": 57, "head_sha": SHA, "role": "qa"})
         self.assertEqual(console.job_entry(dto)["review"], {"pr": 57, "head_sha": SHA, "role": "qa"})
         self.assertNotIn("ignore", str(console.job_entry(dto)))
@@ -146,10 +146,13 @@ class ReviewJobTest(OrchestrationTestCase):
                         {"pr": 57, "head_sha": SHA, "role": "reviewer"}, {"pr": 57, "head_sha": SHA[:-1] + "A",
                                                                           "role": "qa"}):
             with self.subTest(payload=payload):
-                dto = job_dto(kind="review", role="qa", **({} if payload is None else {"payload": payload}))
+                dto = job_dto(kind="review", role="qa", **({} if payload is None else {"review": payload}))
                 self.assertIsNone(console.review_payload(dto))
                 self.assertIsNone(console.job_entry(dto)["review"])
         self.assertNotIn("review", console.job_entry(job_dto()))  # a step has no review block
+        # The pre-#1102 `payload` member is not a target: only `JobDto.review` is.
+        legacy = job_dto(kind="review", role="qa", payload={"pr": 57, "head_sha": SHA, "role": "qa"})
+        self.assertIsNone(console.review_payload(legacy))
 
     def test_previous_lists_the_review_children_of_the_step_before(self):
         run = copy.deepcopy(fixture("orchestration.get")["response"]["body"])

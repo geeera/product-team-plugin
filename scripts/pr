@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -264,10 +265,11 @@ def retarget_refusal(repo: str, n: int, judged_base: str, judged_head_sha: str) 
     return ""
 
 
-def gate(repo: str, n: int) -> dict:
-    """Inside a console job the policy is the console's `gates`, read first and failing closed (ADR 0009 T10).
-    Outside a job it depends on `tracker:` in project.yml on the PR's base branch: `console` refuses to judge
-    (team-console#683), absent or `github` is the 0.11 gate on the base branch's `review:` block."""
+def github_gate(repo: str, n: int) -> dict:
+    """The GitHub-era gate: verdicts read from GitHub reviews. Inside a console job the policy is the console's
+    `gates`, read first and failing closed (ADR 0009 T10). Outside a job it depends on `tracker:` in project.yml on
+    the PR's base branch: `console` refuses to judge (team-console#683), absent or `github` is the 0.11 gate on the
+    base branch's `review:` block."""
     team = None
     if teamconfig.in_job():
         try:
@@ -320,14 +322,141 @@ def gate(repo: str, n: int) -> dict:
     return result
 
 
+# What the shadow compare judges: the outcome and its inputs, never texts (`missing`, `why`) or the times a verdict
+# was given, which the two channels record apart.
+SHADOW_KEYS = ("passed", "required", "verdicts", "ci", "base", "head_sha")
+
+
+def shadow_mismatch(github: dict, shadow: dict) -> list:
+    """The SHADOW_KEYS on which the GitHub-era gate and the console's disagree, in that order; [] when they agree."""
+    roles = set(github["required"]) | set(shadow["required"])
+
+    def judged(result: dict) -> dict:
+        verdicts = result.get("verdicts") or {}
+        return {"passed": result["passed"], "required": sorted(result["required"]),
+                "verdicts": {r: (verdicts[r]["verdict"], verdicts[r]["current"]) for r in sorted(roles)
+                             if r in verdicts},
+                "ci": (result.get("ci") or {}).get("state"), "base": result["base"], "head_sha": result["head_sha"]}
+
+    ours, theirs = judged(github), judged(shadow)
+    return [k for k in SHADOW_KEYS if ours[k] != theirs[k]]
+
+
+def shadow_notice(n: int, result: dict, keys: list) -> None:
+    """The compare as a `notice` on this job's run log: enums, the PR number and the head only."""
+    try:
+        console.post_notice({"gate_shadow": "mismatch" if keys else "agree", "keys": keys, "pr": n,
+                             "head_sha": result["head_sha"], "passed": result["passed"]},
+                            "warn" if keys else "info")
+    except console.ConsoleError as exc:
+        print(f"gate-shadow: the notice was not posted ({_cause(exc)})", file=sys.stderr)
+
+
+def gate(repo: str, n: int) -> dict:
+    """The gate `pr merge` obeys (team-console#446 §3, #1105). Outside a console job: the GitHub-era gate. Inside one
+    the console's gate is read first, because it names the project's `gate_source`: `console` makes it the gate (a
+    thin read); `github` (the default) keeps the GitHub-era gate deciding and the console's as its shadow, compared
+    and posted as a notice — a mismatch never passes. A console gate that cannot be read leaves the source unknown, so
+    nothing passes; only a project still on GitHub Issues, which the console does not judge, keeps the GitHub gate."""
+    if not teamconfig.in_job():
+        return github_gate(repo, n)
+    try:
+        shadow = console.pr_gate(n)
+    except console.ConsoleError as exc:
+        if exc.type != console.NOT_CUT_OVER:
+            return refused(f"the console gate of PR #{n} could not be read "
+                           f"({console.gate_refusal(exc) or _cause(exc)}): the gate source is unknown, so it does "
+                           "not pass")
+        shadow = None
+    if shadow is not None and shadow["gate_source"] == "console":
+        return shadow
+    result = github_gate(repo, n)
+    if "head_sha" not in result:  # refused to judge: nothing to compare
+        return result
+    if shadow is None:
+        result["gate_shadow"] = "unavailable(tracker-not-cut-over)"
+        print(f"gate-shadow: {result['gate_shadow']}", file=sys.stderr)
+        return result
+    keys = shadow_mismatch(result, shadow)
+    result["gate_shadow"] = f"mismatch({','.join(keys)})" if keys else "agree"
+    print(f"gate-shadow: {result['gate_shadow']}", file=sys.stderr)
+    if keys:
+        result["passed"] = False
+        result["missing"].append(f"gate-shadow: {result['gate_shadow']}: the GitHub and console gates disagree")
+    shadow_notice(n, result, keys)
+    return result
+
+
 def follow_ups(repo: str, n: int) -> dict:
-    """The follow-ups the step may file for PR n: only from the verdicts this gate counts (review.follow_ups)."""
-    result = gate(repo, n)
+    """The follow-ups the step may file for PR n: only from the verdicts the GitHub-era gate counts
+    (review.follow_ups). GitHub reviews carry them whichever gate decides: both channels are posted until Phase 6."""
+    result = github_gate(repo, n)
     if "head_sha" not in result:
         sys.exit(f"pr follow-ups: the gate could not judge #{n}: " + "; ".join(result["missing"]))
     reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
     return dict(review.follow_ups(reviews, result["head_sha"], result.get("reviewers") or [], result["required"]),
                 pr=n)
+
+
+VERDICT_ROLES = {"QA": "qa", "REVIEW": "reviewer", "SECURITY": "security"}
+VERDICT_VALUES = {"APPROVED": "approved", "CHANGES REQUESTED": "changes-requested"}
+
+
+def review_target() -> Optional[dict]:
+    """This job's review target (`JobDto.review`) inside a console `review` job; None anywhere else. A review job of
+    a console older than #1102 has none: it posts the GitHub review only, as before (a fallback for one release)."""
+    if not teamconfig.in_job():
+        return None
+    dto = console.job(console.job_id())
+    if dto.get("kind") != "review":
+        return None
+    target = console.review_payload(dto)
+    if target is None:
+        print("pr review: this review job carries no review target (JobDto.review): GitHub review only, no "
+              "verdict row", file=sys.stderr)
+    return target
+
+
+def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> dict:
+    """The console channel of a verdict: held to the job's target here, signed by the runner, recorded as a row.
+    Exits with the refusal's meaning on any refusal: then nothing is posted anywhere."""
+    line = review.verdict(body.splitlines()[0] if body else "")
+    if line is None:
+        sys.exit("pr review: the first line must be exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`")
+    role, value = VERDICT_ROLES[line[0]], VERDICT_VALUES[line[1]]
+    if (target["pr"], target["head_sha"], target["role"]) != (n, commit, role):
+        sys.exit(f"pr review: this job reviews PR #{target['pr']} at {target['head_sha']} as {target['role']}; "
+                 f"a {role} verdict on #{n} at {commit} is not its verdict")
+    data = body.encode("utf-8")
+    if len(data) > console.VERDICT_BODY_MAX_BYTES:
+        sys.exit(f"pr review: the verdict is {len(data)} bytes, over the console's {console.VERDICT_BODY_MAX_BYTES}")
+    try:
+        signed = console.sign_verdict(console.verdict_pr_ref(repo, n), commit, value, hashlib.sha256(data).hexdigest(),
+                                      role)
+    except console.ConsoleError as exc:
+        sys.exit(f"pr review: not signed: {console.sign_refusal(exc) or exc}")
+    try:
+        row = console.submit_verdict(n, signed, body)
+    except console.ConsoleError as exc:
+        refusal = console.verdict_refusal(exc)
+        if refusal is None and exc.type == console.NOT_CUT_OVER:
+            refusal = str(exc)
+        sys.exit(f"pr review: not recorded: {refusal or exc}")
+    return {"id": row["id"], "role": row["role"], "verdict": row["verdict"], "head_sha": row["headSha"]}
+
+
+def post_review(repo: str, n: int, commit: str, body: str) -> dict:
+    """Both channels inside a console review job (owner decision D4: the GitHub review stays beside the row until
+    Phase 6), the verdict row first so a refused one posts nothing; the GitHub review alone anywhere else."""
+    try:
+        target = review_target()
+    except console.ConsoleError as exc:
+        sys.exit(f"pr review: the job could not be read ({_cause(exc)}): no verdict posted")
+    row = record_verdict(repo, n, commit, body, target) if target is not None else None
+    # Verdicts go out as the reviewing account when its token is present (see the owner checklist).
+    rv = gh.api(f"repos/{repo}/pulls/{n}/reviews", "POST", {"event": "COMMENT", "body": body, "commit_id": commit},
+                auth=gh.review_token())
+    return {"id": rv["id"], "url": rv.get("html_url"), "verdict_row": row}
 
 
 def review_context(role: str) -> dict:
@@ -681,10 +810,7 @@ def main() -> None:
         elif args.cmd == "diff":
             sys.stdout.write(gh.raw(f"repos/{repo}/pulls/{args.number}", "application/vnd.github.diff"))
         elif args.cmd == "review":
-            # Verdicts go out as the reviewing account when its token is present (see the owner checklist).
-            rv = gh.api(f"repos/{repo}/pulls/{args.number}/reviews", "POST",
-                        {"event": "COMMENT", "body": body_arg(args), "commit_id": args.commit}, auth=gh.review_token())
-            out({"id": rv["id"], "url": rv.get("html_url")})
+            out(post_review(repo, args.number, args.commit, body_arg(args)))
         elif args.cmd == "reviews":
             out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"),
                   "commit_id": r.get("commit_id"), "body": r.get("body") or ""}

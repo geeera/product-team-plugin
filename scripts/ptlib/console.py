@@ -286,23 +286,28 @@ def request(method: str, path: str, body: Any = None, *, etag: Optional[str] = N
         headers["Idempotency-Key"] = key
 
     def attempt() -> Tuple[Any, Dict[str, str]]:
-        status, answer_headers, payload = _attempt(cfg, method, target, data, headers, deadline)
-        if 200 <= status < 300:
-            if not payload.strip():
-                return None, answer_headers
-            try:
-                return json.loads(payload.decode("utf-8")), answer_headers
-            except ValueError:
-                raise ConsoleError(f"{method} {path}: HTTP {status} answered with something other than JSON",
-                                   status=status, type="not-json") from None
-        error = _problem(status, payload, answer_headers, cfg.token)
-        if status >= 500:
-            raise transport.Retryable(error)
-        raise error
+        return _answer(cfg, method, path, *_attempt(cfg, method, target, data, headers, deadline))
 
     return transport.run(attempt, attempts=2, deadline=deadline,
                          on_deadline=lambda: ConsoleError(f"{method} {path}: no complete answer within "
                                                           f"{budget:g} s (PT_HTTP_DEADLINE)", type="timeout"))
+
+
+def _answer(cfg: Config, method: str, path: str, status: int, headers: Dict[str, str],
+            payload: bytes) -> Tuple[Any, Dict[str, str]]:
+    """A 2xx answer as (JSON or None, headers); a 4xx raised as its problem, a 5xx as a Retryable one."""
+    if 200 <= status < 300:
+        if not payload.strip():
+            return None, headers
+        try:
+            return json.loads(payload.decode("utf-8")), headers
+        except ValueError:
+            raise ConsoleError(f"{method} {path}: HTTP {status} answered with something other than JSON",
+                               status=status, type="not-json") from None
+    error = _problem(status, payload, headers, cfg.token)
+    if status >= 500:
+        raise transport.Retryable(error)
+    raise error
 
 
 def _item_cursor(value: Any) -> bool:
@@ -755,10 +760,10 @@ def request_reviews(pr: int, roles: List[str], note: Optional[str] = None) -> Di
 
 
 def review_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """A review job's `{pr, head_sha, role}` when the JobDto carries `payload` and every value is well formed, else
-    None: the console at the lock does not put the payload on JobDto yet (skills/review has the fallback). A payload
-    naming another role than the job's own is not this job's."""
-    payload = dto.get("payload")
+    """A review job's `{pr, head_sha, role}` from `JobDto.review` (#1102) when every value is well formed, else None:
+    a console older than #1102 sends none (skills/review keeps the derived target as a fallback for one release). A
+    target naming another role than the job's own is not this job's."""
+    payload = dto.get("review")
     if dto.get("kind") != "review" or not isinstance(payload, dict):
         return None
     pr, head_sha, role = payload.get("pr"), payload.get("head_sha"), payload.get("role")
@@ -793,6 +798,192 @@ def review_refusal(exc: ConsoleError) -> Optional[str]:
     if exc.status == 422 and exc.type == "body-secret":
         return f"the note carries a secret ({exc.kind or 'credential'}): remove it — a note never stores a credential"
     return None
+
+
+# Signed verdicts and the console gate (team-console #1102–#1104, Phase 2-C): a `review` job asks its runner to sign
+# its verdict (`/ops/sign-verdict` on the job socket, never forwarded to the console), records the signed row with
+# `POST …/prs/:number/verdicts`, and `pr gate` reads `GET …/prs/:number/gate`.
+VERDICTS = ("approved", "changes-requested")
+VERDICT_BODY_MAX_BYTES = 16_384  # `@shared/contracts` verdict.ts; migration 0055 CHECKs the same bound
+VERDICT_PAYLOAD_MAX_LENGTH = 1024
+GATE_SOURCES = ("github", "console")
+GATE_ROLES = ("QA", "REVIEW", "SECURITY")
+GATE_CI_STATES = ("pass", "fail", "pending", "unknown")
+_SIGNATURE = re.compile(r"^[A-Za-z0-9_-]{86}$")  # Ed25519: 64 bytes, base64url without padding
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_PAYLOAD_KEYS = ("body_sha256", "env", "head_sha", "issued_at", "job_id", "nonce", "pr", "role", "v", "verdict")
+SIGN_OP = "/ops/sign-verdict"
+
+
+def verdict_pr_ref(repo: str, number: int) -> str:
+    """The signed payload's `pr` member (`verdictPullRequestRefOf`): `github:<owner>/<name>#<number>`."""
+    return f"github:{repo}#{number}"
+
+
+def _socket_op(op: str, body: Dict[str, Any]) -> Any:
+    """One POST to a key-agent op at the root of the runner's job socket. A single attempt: an op is answered by the
+    runner itself, and a retry would only sign twice."""
+    cfg = config()
+    if not cfg.runner_socket:
+        raise ConsoleError(f"TC_RUNNER_SOCKET is not set: only a job its runner launched can call {op}",
+                           type="config-missing", field="TC_RUNNER_SOCKET")
+    data = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    headers = {"Authorization": f"Bearer {cfg.token}", "Accept": "application/json",
+               "Content-Type": "application/json", "Content-Length": str(len(data))}
+    deadline = time.monotonic() + transport.deadline_seconds(ConsoleError)
+
+    def attempt() -> Any:
+        return _answer(cfg, "POST", op, *_attempt(cfg, "POST", op, data, headers, deadline))[0]
+
+    return transport.run(attempt, attempts=1, deadline=deadline,
+                         on_deadline=lambda: ConsoleError(f"POST {op}: no complete answer", type="timeout"))
+
+
+def sign_verdict(pr_ref: str, head_sha: str, verdict: str, body_sha256: str, role: str) -> Dict[str, Any]:
+    """`/ops/sign-verdict` → `{payload, signature, roleKeyId}`. The runner fills in who signs; the answer must sign
+    exactly what was asked, for this job and `role`, or it is refused here before anything is posted."""
+    if verdict not in VERDICTS or not is_sha(head_sha) or not _SHA256.match(body_sha256) \
+            or role not in REVIEW_ROLES:
+        raise ConsoleError("a verdict is approved or changes-requested on a full head SHA", type="input-invalid")
+    answer = _socket_op(SIGN_OP, {"jobToken": config().token, "pr": pr_ref, "head_sha": head_sha,
+                                  "verdict": verdict, "body_sha256": body_sha256})
+    answer = _object(answer, "signed verdict")
+    payload, signature, key_id = answer.get("payload"), answer.get("signature"), answer.get("roleKeyId")
+    try:
+        signed = json.loads(payload) if isinstance(payload, str) and len(payload) <= VERDICT_PAYLOAD_MAX_LENGTH \
+            else None
+    except ValueError:
+        signed = None
+    expected = {"pr": pr_ref, "head_sha": head_sha, "verdict": verdict, "body_sha256": body_sha256, "role": role,
+                "job_id": job_id(), "v": 1}
+    if not isinstance(signed, dict) or sorted(signed) != list(_PAYLOAD_KEYS) \
+            or any(signed.get(k) != v or type(signed.get(k)) is not type(v) for k, v in expected.items()) \
+            or not isinstance(signature, str) or not _SIGNATURE.match(signature) or not _is_number(key_id):
+        raise ConsoleError(f"POST {SIGN_OP}: the answer does not sign this job's verdict as asked",
+                           type="unexpected-answer")
+    return {"payload": payload, "signature": signature, "roleKeyId": key_id}
+
+
+def submit_verdict(pr: int, signed: Dict[str, Any], body: str) -> Dict[str, Any]:
+    """`POST …/prs/:number/verdicts` with the runner's answer unchanged and the body that was hashed → VerdictDto."""
+    dto, _ = request("POST", project_path("prs", pr, "verdicts"),
+                     {"payload": signed["payload"], "signature": signed["signature"],
+                      "roleKeyId": signed["roleKeyId"], "body": body})
+    row = _object(dto, f"verdict on pull request {pr}")
+    sent = json.loads(signed["payload"])
+    if row.get("number") != pr or row.get("headSha") != sent["head_sha"] or row.get("role") != sent["role"] \
+            or row.get("verdict") != sent["verdict"] or not is_ulid(row.get("id")):
+        raise ConsoleError(f"POST prs/{pr}/verdicts: the answer is not the verdict that was sent",
+                           type="unexpected-answer")
+    return row
+
+
+def sign_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused `/ops/sign-verdict` means for the review job that asked; None for any other error."""
+    messages = {
+        "verdict-invalid": "the runner refused the request's shape (verdict-invalid): a plugin and runner mismatch",
+        "verdict-token": "the runner does not hold this job's token (verdict-token): the job was not launched by it",
+        "verdict-kind": "only a review job asks its runner to sign (verdict-kind)",
+        "verdict-role": ("the job's role, its review target and its role key disagree (verdict-role): no verdict "
+                         "of another role is signed"),
+        "verdict-binding": ("the runner signs only the pull request and head this job was given (verdict-binding): "
+                            "review the target `B job` names, never another"),
+        "role-key-unavailable": ("the runner holds no role key for this job (role-key-unavailable): it could not "
+                                 "make or register one; the owner checks the runner, the step asks again"),
+        "not-yet": "this runner does not sign verdicts yet (not-yet): the owner updates the runner",
+    }
+    if exc.type in messages:
+        return messages[exc.type]
+    if exc.type.startswith("proxy-"):
+        return f"the runner refused the request ({exc.type})"
+    return None
+
+
+def verdict_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused `POST …/prs/:number/verdicts` means for the review job that sent it (every slug of
+    `VERDICT_PROBLEM_TYPES`); None for any other error. Nothing was recorded on any of them."""
+    messages = {
+        "verdict-role": (f"only a qa, reviewer or security review job records a verdict; this job is "
+                         f"{exc.reason or 'another role'} (verdict-role)"),
+        "tracker-not-cut-over": "the project is still on GitHub Issues (tracker-not-cut-over): no verdict rows yet",
+        "pull-request-not-found": ("the console holds no such pull request (pull-request-not-found): its webhook "
+                                   "has not synced it yet"),
+        "pull-request-not-open": "the pull request is merged or closed (pull-request-not-open): no verdict counts",
+        "pull-request-fork": "the head lives in a fork (pull-request-fork): the console records no verdict on it",
+        "verdict-invalid": f"the console refused the verdict's shape ({exc.field or 'body'}): {exc.detail}",
+        "verdict-not-canonical": ("the payload is not the text the runner signed (verdict-not-canonical): send its "
+                                  "answer unchanged"),
+        "body-secret": (f"the verdict carries a secret ({exc.kind or 'credential'}) (body-secret): remove it, sign "
+                        "again and post the new text"),
+        "verdict-body": "the body is not the one that was signed (verdict-body): post the exact text that was hashed",
+        "verdict-binding": ("this job was not asked for this verdict (verdict-binding): the pull request, head or role "
+                            "is not its review target, or the job no longer runs"),
+        "verdict-lineage": ("the console records verdicts of console runs only (verdict-lineage): this review's run "
+                            "has an ancestor that may have pushed to the head"),
+        "verdict-env": "the signature is for another console environment (verdict-env): the runner's enrolment",
+        "verdict-expired": ("the signature is too old or dated ahead (verdict-expired): sign again and post at once; "
+                            "check the runner's clock"),
+        "verdict-key": ("the role key that signed is no longer live (verdict-key): rotated or revoked during the "
+                        "review; the step asks for a new review"),
+        "verdict-signature": "the signature does not verify (verdict-signature): nothing was recorded",
+        "verdict-replay": "this signed verdict was recorded already (verdict-replay): a signature counts once",
+        "verdict-stale-head": ("the head moved after the review (verdict-stale-head): the verdict counts for nothing; "
+                               "the step asks for a review of the new head"),
+    }
+    return messages.get(exc.type) if exc.status is not None and 400 <= exc.status < 500 else None
+
+
+def _gate_text(value: Any) -> str:
+    return transport.clip(_CONTROL.sub(" ", value), DETAIL_LIMIT)
+
+
+def _is_gate_verdict(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("verdict") in ("APPROVED", "CHANGES REQUESTED") \
+        and isinstance(value.get("current"), bool) and (value.get("at") is None or isinstance(value.get("at"), str))
+
+
+def pr_gate(pr: int) -> Dict[str, Any]:
+    """`GET …/prs/:number/gate` (#1103) → the GateDto, with the keys of `pr gate`'s JSON. Its shape is checked in
+    full: a gate that is not one never passes and never names the gate source."""
+    dto, _ = request("GET", project_path("prs", pr, "gate"))
+    dto = _object(dto, f"gate of pull request {pr}")
+    required, verdicts, missing = dto.get("required"), dto.get("verdicts"), dto.get("missing")
+    reasons, ci = dto.get("security_reasons"), dto.get("ci")
+    if not isinstance(dto.get("passed"), bool) or dto.get("source") != "console" \
+            or dto.get("gate_source") not in GATE_SOURCES \
+            or not isinstance(required, list) or not all(r in GATE_ROLES for r in required) \
+            or not isinstance(verdicts, dict) or not all(k in GATE_ROLES and _is_gate_verdict(v)
+                                                          for k, v in verdicts.items()) \
+            or not isinstance(missing, list) or not all(isinstance(m, str) for m in missing) \
+            or not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons) \
+            or not isinstance(ci, dict) or ci.get("state") not in GATE_CI_STATES \
+            or not isinstance(dto.get("base"), str) or not dto["base"] or not is_sha(dto.get("head_sha")) \
+            or not (dto.get("why") is None or isinstance(dto.get("why"), dict)) \
+            or not (dto.get("policy") is None or isinstance(dto.get("policy"), dict)) \
+            or (dto["passed"] and (missing or ci["state"] != "pass")):
+        raise ConsoleError(f"GET prs/{pr}/gate: the answer is not a gate", type="unexpected-answer")
+    return dict(dto, missing=[_gate_text(m) for m in missing], security_reasons=[_gate_text(r) for r in reasons])
+
+
+def gate_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused gate read means; None for any other error."""
+    if exc.status == 404 and exc.type == "pull-request-not-found":
+        return "the console holds no such pull request (pull-request-not-found): its webhook has not synced it yet"
+    if exc.status == 409 and exc.type == NOT_CUT_OVER:
+        return "the project is still on GitHub Issues (tracker-not-cut-over): the console judges no merge yet"
+    return None
+
+
+def post_notice(payload: Dict[str, Any], level: str = "info") -> None:
+    """One `notice` event on this job's run log (`POST runner/jobs/:id/events`). A runner-door route: only the job
+    socket's proxy, which adds the runner's credentials, reaches it."""
+    if level not in ("info", "warn", "error"):
+        raise ConsoleError("a job event's level is info, warn or error", type="input-invalid", field="level")
+    if not config().runner_socket:
+        raise ConsoleError("TC_RUNNER_SOCKET is not set: a job's run log is written through its runner",
+                           type="config-missing", field="TC_RUNNER_SOCKET")
+    request("POST", join_path("runner", "jobs", job_id(), "events"),
+            {"events": [{"level": level, "kind": "notice", "payload": payload}]})
 
 
 def instant(value: Any) -> datetime:

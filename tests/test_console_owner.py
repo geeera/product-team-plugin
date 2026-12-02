@@ -214,6 +214,7 @@ class SecurityCheckTest(ScriptTestCase):
 
     def gate(self, reviews):
         self.serve_team_config()
+        self.fake.on("GET", f"{P}/prs/57/gate", problem(409, "tracker-not-cut-over"))
         with mock.patch.object(pr.gh, "api", return_value=PULL), \
                 mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev"}), \
                 mock.patch.object(pr, "changed_files", return_value=["docs/a.md"]), \

@@ -1,0 +1,29 @@
+{
+  "route": "POST /api/v1/projects/:slug/orchestration/continue",
+  "as": {
+    "kind": "owner",
+    "role": "owner",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/orchestration/continue",
+    "body": {}
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "runId": "00000000000000000000000001",
+      "steps": 1,
+      "state": "running",
+      "liveStepId": "00000000000000000000000001",
+      "children": {
+        "queued": 0,
+        "running": 0,
+        "finished": 0,
+        "failed": 0
+      },
+      "waitReason": null
+    }
+  }
+}

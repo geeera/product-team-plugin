@@ -1,0 +1,28 @@
+{
+  "route": "POST /api/v1/projects/:slug/prs/:number/verdicts",
+  "as": {
+    "kind": "job",
+    "role": "reviewer",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/prs/5/verdicts",
+    "body": {
+      "payload": "{\"body_sha256\":\"1f1bbf34eb98eefffc4abd39928f96730fa4412795d73458f6a85daf837e2c74\",\"env\":\"team-console:local\",\"head_sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"issued_at\":\"2026-11-12T10:00:00.000Z\",\"job_id\":\"00000000000000000000000001\",\"nonce\":\"AAECAwQFBgcICQoLDA0ODw\",\"pr\":\"github:acme/tc#5\",\"role\":\"reviewer\",\"v\":1,\"verdict\":\"approved\"}",
+      "signature": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "roleKeyId": 1,
+      "body": "QA: APPROVED\n\nChecked the acceptance criteria."
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "type": "https://team-console/problems/verdict-body",
+      "title": "Invalid request",
+      "status": 422,
+      "instance": "request-id",
+      "detail": "body is not the text whose SHA-256 was signed"
+    }
+  }
+}

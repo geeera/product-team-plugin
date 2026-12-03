@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.12.0-pre.3
+
+A pre-release, like `0.12.0-pre.2` below, with everything in it plus console-driven runs (team-console #633
+slices 1b and 1c) and signed verdicts with the console gate (#446 Phase 2-C S4). The same rules hold: it is not
+promoted to `0.12.0` until team-console's Phase 6 and the owner's own OK, `stable` stays on `0.11.1`, and a product
+moves to it only with its own console cutover.
+
 - **Feature: signed verdicts and the console gate (team-console#1105, #446 Phase 2-C S4).** `pr review` in a
   console `review` job posts two channels (owner decision D4): it asks the runner to sign the verdict with the job's
   role key (`/ops/sign-verdict` on `TC_RUNNER_SOCKET`), records it as a verdict row (`POST …/prs/:number/verdicts`)

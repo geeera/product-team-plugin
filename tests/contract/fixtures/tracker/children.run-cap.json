@@ -1,0 +1,28 @@
+{
+  "route": "POST /api/v1/projects/:slug/jobs/:id/children",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/jobs/{job}/children",
+    "body": {
+      "role": "dev",
+      "items": [101]
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/run-children-cap",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "The team run has minted 100 of its 100 task jobs; this request would pass the cap",
+      "cap": 100,
+      "used": 100
+    }
+  }
+}

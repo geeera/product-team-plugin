@@ -361,10 +361,26 @@ var DESIGN_TEXT_COLORS = [
   "accent-text",
   "success-text",
   "warning-text",
-  "danger-text",
-  "receipt-text"
+  "danger-text"
 ];
 var DESIGN_SURFACES = ["none", "surface", "sunken", "night"];
+var DESIGN_RADIUS_TOKENS = [
+  "r-xs",
+  "r-sm",
+  "r-md",
+  "r-lg",
+  "r-pill",
+  "r-round",
+  "r-sheet",
+  "r-surface"
+];
+var DESIGN_TOKENS = {
+  space: DESIGN_SPACE_TOKENS,
+  radius: DESIGN_RADIUS_TOKENS,
+  textStyle: DESIGN_TEXT_STYLES,
+  textColor: DESIGN_TEXT_COLORS,
+  surface: DESIGN_SURFACES
+};
 var DESIGN_THEMES = ["light", "dark"];
 var DESIGN_DEVICES = ["mac", "phone"];
 var DESIGN_DEVICE_SIZE = {
@@ -1164,7 +1180,10 @@ function applyRevision(docText, revisionText) {
   const parsedDoc = parseDesignDoc(docText);
   if (!parsedDoc.ok) {
     const { code, path, detail } = parsedDoc.reason;
-    return { ok: false, detail: `the design is invalid: ${code}${path === "" ? "" : ` at ${path}`}: ${detail}` };
+    return {
+      ok: false,
+      detail: `the design is invalid: ${code}${path === "" ? "" : ` at ${path}`}: ${detail}`
+    };
   }
   const raw = parsedJson(revisionText);
   if (!raw.ok || !isRecord2(raw.value)) {
@@ -1183,13 +1202,19 @@ function applyRevision(docText, revisionText) {
   }
   const { round, ops, comments, note } = input.value;
   if (round !== parsedDoc.doc.round) {
-    return { ok: false, detail: `the revision is for round ${round}, the design is round ${parsedDoc.doc.round}` };
+    return {
+      ok: false,
+      detail: `the revision is for round ${round}, the design is round ${parsedDoc.doc.round}`
+    };
   }
   const replayed = replayDesignOps(parsedDoc.doc, ops);
   const checked = checkDesignDoc(replayed.doc);
   if (!checked.ok) {
     const { code, path, detail } = checked.reason;
-    return { ok: false, detail: `the revised design is invalid: ${code}${path === "" ? "" : ` at ${path}`}: ${detail}` };
+    return {
+      ok: false,
+      detail: `the revised design is invalid: ${code}${path === "" ? "" : ` at ${path}`}: ${detail}`
+    };
   }
   const words = wordsOf(revision["words"], ops.length, comments.length);
   const line = (index) => ({ index, words: words(index) });
@@ -1374,7 +1399,8 @@ async function playwrightRenderer(chromium, rendererHtml, lang) {
 var USAGE = [
   "usage: tc-design check <design.json | glob>...",
   "       tc-design apply <design.json> <revision.json>",
-  "       tc-design shoot <design.json> --renderer <renderer.html> [--lang <lang>]"
+  "       tc-design shoot <design.json> --renderer <renderer.html> [--lang <lang>]",
+  "       tc-design registry"
 ].join("\n");
 var REVISION_MAX_BYTES = 512 * 1024;
 var RENDERER_MAX_BYTES = 8 * 1024 * 1024;
@@ -1410,6 +1436,10 @@ async function runCli(args, io) {
         return apply(rest, io);
       case "shoot":
         return await shoot(rest, io);
+      case "registry":
+        if (rest.length > 0) throw new UsageError(USAGE);
+        io.out(registryText());
+        return 0;
       default:
         throw new UsageError(USAGE);
     }
@@ -1420,6 +1450,25 @@ async function runCli(args, io) {
     }
     throw error;
   }
+}
+function registryText() {
+  const components = Object.fromEntries(
+    Object.entries(DESIGN_COMPONENTS).map(([name, spec]) => [
+      name,
+      { source: spec.source, acceptsChildren: spec.acceptsChildren, slots: spec.slots, props: spec.props }
+    ])
+  );
+  return JSON.stringify(
+    {
+      schema: DESIGN_DOC_SCHEMA,
+      devices: DESIGN_DEVICE_SIZE,
+      tokens: DESIGN_TOKENS,
+      icons: DESIGN_ICONS,
+      components
+    },
+    null,
+    2
+  );
 }
 function check(patterns, io) {
   if (patterns.length === 0) throw new UsageError(USAGE);

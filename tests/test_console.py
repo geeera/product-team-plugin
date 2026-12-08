@@ -212,7 +212,7 @@ class ConsoleTestCase(unittest.TestCase):
 class FixtureTest(ConsoleTestCase):
     def test_the_client_replays_every_vendored_fixture(self):
         fixtures = all_fixtures()
-        self.assertEqual(len(fixtures), 78)
+        self.assertEqual(len(fixtures), 90)
         for fx in fixtures:
             req, expected = fx["request"], fx["response"]
             self.fake.routes = []  # one fixture at a time: some differ only by the console's state

@@ -1,0 +1,21 @@
+{
+  "route": "GET /api/v1/projects/:slug/designs/:issue/revisions/:id",
+  "as": {
+    "kind": "job",
+    "role": "ui-designer",
+    "items": [781]
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/designs/781/revisions/00000000000000000000000009"
+  },
+  "response": {
+    "status": 404,
+    "body": {
+      "type": "https://team-console/problems/design-revision-not-found",
+      "title": "No such design revision",
+      "status": 404,
+      "instance": "request-id"
+    }
+  }
+}

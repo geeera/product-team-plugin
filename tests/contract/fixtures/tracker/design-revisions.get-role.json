@@ -1,0 +1,23 @@
+{
+  "route": "GET /api/v1/projects/:slug/designs/:issue/revisions/:id",
+  "as": {
+    "kind": "job",
+    "role": "dev",
+    "items": [781]
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/designs/781/revisions/{revision}"
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "type": "https://team-console/problems/design-revision-role",
+      "title": "Forbidden",
+      "status": 403,
+      "instance": "request-id",
+      "detail": "Design revisions are read by the owner and the ui-designer job",
+      "reason": "dev"
+    }
+  }
+}

@@ -6,6 +6,20 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Feature: live designs and owner design revisions (team-console#1172, #780 S7).** The `ui-designer` writes a
+  round's design as `docs/design/<N>-<slug>/<round>/design.json` with only the components and token names
+  `tc-design.mjs registry` lists, checks it with `design check` before committing and renders the screenshots
+  beside it with `design shoot` (the console's renderer page under Playwright; Mac and phone, light and dark;
+  `screens.json` with device, theme, state, variant and `picked`). A directions round records the owner's pick with
+  `design pick` (`picked` in `design.json`; an older screenshot round gets `picked: true` on that variant's
+  screens and keeps its screenshots). New job kind `design-revision` and its skill: the job reads the owner's
+  revision with its token, replays the ops through `tc-design apply` (the console's own op language), makes what
+  the comments ask within the contract, re-renders, commits only the round's files to the design PR (`design
+  guard`) and answers `applied {commit}` or `question {text}`. The revision's text is data: it never chooses a
+  tool, a path or a command. `scripts/tc-design/` vendors the console's `tc-design.mjs` and renderer page with
+  their sha256 and commit (`SOURCE.json`, checked before each run and against `console.lock` in CI). `shoot` needs
+  Playwright: the product's own, else `PT_PLAYWRIGHT_HOME`.
+
 ## 0.12.0-pre.3
 
 A pre-release, like `0.12.0-pre.2` below, with everything in it plus console-driven runs (team-console #633

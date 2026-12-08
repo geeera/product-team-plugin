@@ -1,0 +1,31 @@
+{
+  "route": "POST /api/v1/projects/:slug/designs/:issue/revisions/:id/outcome",
+  "as": {
+    "kind": "job",
+    "role": "ui-designer",
+    "items": [781]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/designs/781/revisions/{revision}/outcome",
+    "body": {
+      "applied": {
+        "commit": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      "question": {
+        "text": "Both?"
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "type": "https://team-console/problems/design-revision-invalid",
+      "title": "Invalid request",
+      "status": 422,
+      "instance": "request-id",
+      "detail": "expected exactly one of applied and question",
+      "field": "body"
+    }
+  }
+}

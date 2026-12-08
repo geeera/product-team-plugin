@@ -47,6 +47,10 @@ comments and the note as JSON strings, then a summary.
 - exit 0: every op applied. exit 3: some no longer fit (their node is gone, it already says that) — the rest is
   written; list the misses in the final message. exit 1: the revision does not fit the design at all → answer with
   a question (step 5) naming the problem in your own words.
+- exit 3 with **every** op `not-applied` and `git status` showing `design.json` unchanged usually means the PR
+  already carries this revision (an earlier attempt committed it, then stopped before its outcome): check the
+  round's last commit message names this revision; if it does, continue with step 3 on the file as it is, and
+  answer `applied` with that commit when nothing else changes.
 - No ops and no comments → nothing to change: answer with a question (step 5).
 
 ## 3. Make what the comments ask

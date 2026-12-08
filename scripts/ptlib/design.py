@@ -27,7 +27,6 @@ SCREENS_FILE = "screens.json"
 SHOT_FILE = re.compile(r"^(?:mac|phone|custom)-\d{2}-[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}-(?:light|dark)\.png$")
 _NODE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _VARIANT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f\u0085  ]")
 
 # `@shared/contracts` design-revision.ts
 REVISION_STATES = ("open", "applied", "question", "withdrawn")

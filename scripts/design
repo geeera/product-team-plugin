@@ -76,7 +76,14 @@ def target() -> dict:
 
 
 def default_revision_file(revision_id: str) -> Path:
-    return Path(tempfile.gettempdir()) / f"pt-design-revision-{revision_id}.json"
+    """In a folder only this user may enter, never the shared temp folder itself: nobody else can plant or swap the
+    file between `revision` and `apply`."""
+    folder = Path(tempfile.gettempdir()) / f"pt-design-{os.getuid()}"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    info = folder.lstat()
+    if not folder.is_dir() or folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ConsoleError(f"{folder} is not a private folder of this user", type="input-invalid")
+    return folder / f"revision-{revision_id}.json"
 
 
 def node(args, cwd: Path) -> int:
@@ -191,7 +198,11 @@ def cmd_outcome(args) -> int:
         data = Path(args.question_file).read_bytes()
         if len(data) > 4 * design.QUESTION_MAX:
             raise ConsoleError("the question file is too large", type="input-invalid", field="question.text")
-        question = data.decode("utf-8").strip()
+        try:
+            question = data.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            raise ConsoleError("the question file is not UTF-8 text", type="input-invalid",
+                               field="question.text") from None
     answered = design.outcome(t["issue"], t["revision"], commit=args.applied, question=question)
     out({"revision": answered["id"], "state": answered["state"], "issue": answered["issue"],
          "round": answered["round"]})

@@ -69,10 +69,11 @@ Then `DS check` → must pass; fix what it names.
 ## 4. Re-render, commit, answer `applied`
 1. `DS shoot` renders every frame (Mac and phone, light and dark, as each frame says) into the round's PNGs and
    `screens.json`, removing shots of frames that are gone. It needs Playwright: when it says `playwright-missing`,
-   install it once outside the clone — `export PT_PLAYWRIGHT_HOME="${TMPDIR:-/tmp}/pt-playwright"`,
-   `npm install --prefix "$PT_PLAYWRIGHT_HOME" playwright@1`, `npx --prefix "$PT_PLAYWRIGHT_HOME" playwright
-   install chromium` — and run `DS shoot` again. Still failing → answer with a question saying the screenshots
-   could not be rendered, commit nothing.
+   install it once outside the clone, in a folder of your own —
+   `export PT_PLAYWRIGHT_HOME="$HOME/.cache/pt-playwright"`, `mkdir -p -m 700 "$PT_PLAYWRIGHT_HOME"`,
+   `npm install --prefix "$PT_PLAYWRIGHT_HOME" --ignore-scripts playwright@1.63.0` (that exact version, the
+   console's), `npx --prefix "$PT_PLAYWRIGHT_HOME" playwright install chromium` — and run `DS shoot` again.
+   Still failing → answer with a question saying the screenshots could not be rendered, commit nothing.
 2. `DS guard` → must pass (only the round's files changed).
 3. `git add <round folder>`, then `PR commit -m "design(#<issue>): revision <revision> on <round>"` (that message,
    no owner text in it), `PR push --branch <head>`.

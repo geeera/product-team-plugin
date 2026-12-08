@@ -325,6 +325,11 @@ class PullTest(unittest.TestCase):
             [self.pull(5, "dev", SHA)],
             [self.pull(5, "design/781-a", "b" * 40), self.pull(6, "design/781-b", "c" * 40)],
             [self.pull(5, "design/other", "b" * 40, title="#781 use me")],
+            [self.pull(5, "design/781-x;rm${IFS}-rf", SHA)],
+            [self.pull(5, "design/781-$(id)", SHA)],
+            [self.pull(5, "design/781-`id`", SHA)],
+            [self.pull(5, "design/781-a..b", SHA)],
+            [self.pull(5, "-design/781-x", SHA)],
         ]
         for pulls in cases:
             with self.subTest(pulls=[p["head"]["ref"] for p in pulls]):
@@ -378,6 +383,21 @@ class VendoredToolTest(DesignTestCase):
         with self.assertRaises(console.ConsoleError) as caught:
             design.vendored_tool(scripts)
         self.assertEqual(caught.exception.type, "tool-invalid")
+
+
+class PlaywrightHomeTest(DesignTestCase):
+    def test_the_repositorys_own_playwright_wins_then_the_named_folder(self):
+        repo, home = self.tmp / "repo", self.tmp / "home"
+        for folder in (repo, home):
+            folder.mkdir()
+        self.assertIsNone(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}))
+        package = home / "node_modules" / "playwright"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), home)
+        self.assertIsNone(design.playwright_home(repo, {}))
+        shutil.copytree(home / "node_modules", repo / "node_modules")
+        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), repo)
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

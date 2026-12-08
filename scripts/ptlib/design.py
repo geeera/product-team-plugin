@@ -100,7 +100,7 @@ def check_question(text: Any) -> str:
     if len(text) > QUESTION_MAX:
         raise ConsoleError(f"the question is over {QUESTION_MAX} characters", type="input-invalid",
                            field="question.text")
-    if _CONTROL.search(text):
+    if console._CONTROL.search(text):  # one line, as every console text the scripts print
         raise ConsoleError("the question is one paragraph: no line breaks or control characters",
                            type="input-invalid", field="question.text")
     return text
@@ -152,6 +152,8 @@ def revision_refusal(exc: ConsoleError) -> Optional[str]:
 
 
 LONG_LIVED = ("dev", "stage", "main", "master")
+# A head branch the job types into git commands: letters, digits and `._/-` only, so no shell or ref syntax.
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
 
 
 def design_pull_of(pulls: Any, issue: int, repo: str, base_sha: str) -> Optional[Dict[str, Any]]:
@@ -165,7 +167,8 @@ def design_pull_of(pulls: Any, issue: int, repo: str, base_sha: str) -> Optional
         head = pull.get("head") if isinstance(pull, dict) else None
         head_repo = (head or {}).get("repo") or {}
         ref, sha = (head or {}).get("ref"), (head or {}).get("sha")
-        if not isinstance(ref, str) or not console.is_sha(sha) or ref in LONG_LIVED \
+        if not isinstance(ref, str) or not _BRANCH.match(ref) or ".." in ref or ref.endswith((".lock", "/")) \
+                or not console.is_sha(sha) or ref in LONG_LIVED \
                 or not isinstance(head_repo.get("full_name"), str) or head_repo["full_name"].lower() != repo.lower():
             continue
         own.append({"number": pull.get("number"), "head": ref, "head_sha": sha, "url": pull.get("html_url")})

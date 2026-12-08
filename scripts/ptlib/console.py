@@ -604,7 +604,8 @@ def job_entry(dto: Any) -> Dict[str, Any]:
             "created_at": text_of(dto, "createdAt"), "finished_at": text_of(dto, "finishedAt"),
             "next": metrics.get("next") if metrics.get("next") in STEP_NEXTS else None,
             "reason": reason if isinstance(reason, str) and re.fullmatch(r"[a-z0-9-]{1,64}", reason) else None,
-            **({"review": review_payload(dto)} if dto["kind"] == "review" else {})}
+            **({"review": review_payload(dto)} if dto["kind"] == "review" else {}),
+            **({"design_revision": design_revision_payload(dto)} if dto["kind"] == "design-revision" else {})}
 
 
 def job_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -770,6 +771,24 @@ def review_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if not _is_number(pr) or not is_sha(head_sha) or role not in REVIEW_ROLES or role != dto.get("role"):
         return None
     return {"pr": pr, "head_sha": head_sha, "role": role}
+
+
+_DESIGN_ROUND = re.compile(r"^v[1-9][0-9]{0,2}$")
+
+
+def is_design_round(value: Any) -> bool:
+    return isinstance(value, str) and bool(_DESIGN_ROUND.match(value))
+
+
+def design_revision_payload(dto: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """A `design-revision` job's `{revision, round}` from `JobDto.designRevision` (#1172) when both are well formed,
+    else None. The issue is the job's single item: the target is never read from any text."""
+    target = dto.get("designRevision")
+    if dto.get("kind") != "design-revision" or not isinstance(target, dict) or set(target) != {"revision", "round"}:
+        return None
+    if not is_ulid(target.get("revision")) or not is_design_round(target.get("round")):
+        return None
+    return {"revision": target["revision"], "round": target["round"]}
 
 
 def review_refusal(exc: ConsoleError) -> Optional[str]:

@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/v1/projects/:slug/designs/:issue/revisions/:id/outcome",
+  "as": {
+    "kind": "job",
+    "role": "ui-designer",
+    "items": [781]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/designs/781/revisions/{revision}/outcome",
+    "body": {
+      "applied": {
+        "commit": "cccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/design-revision-closed",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "The revision was answered or withdrawn already"
+    }
+  }
+}

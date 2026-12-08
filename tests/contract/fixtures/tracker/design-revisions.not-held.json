@@ -1,0 +1,28 @@
+{
+  "route": "POST /api/v1/projects/:slug/designs/:issue/revisions/:id/outcome",
+  "as": {
+    "kind": "job",
+    "role": "ui-designer",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/designs/781/revisions/{revision}/outcome",
+    "body": {
+      "applied": {
+        "commit": "cccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "type": "https://team-console/problems/design-revision-role",
+      "title": "Forbidden",
+      "status": 403,
+      "instance": "request-id",
+      "detail": "A revision is answered by the ui-designer job that holds its issue",
+      "reason": "item-not-held"
+    }
+  }
+}

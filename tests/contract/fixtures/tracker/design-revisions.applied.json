@@ -1,0 +1,64 @@
+{
+  "route": "POST /api/v1/projects/:slug/designs/:issue/revisions/:id/outcome",
+  "as": {
+    "kind": "job",
+    "role": "ui-designer",
+    "items": [781]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/designs/781/revisions/{revision}/outcome",
+    "body": {
+      "applied": {
+        "commit": "cccccccccccccccccccccccccccccccccccccccc"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "00000000000000000000000001",
+      "issue": 781,
+      "round": "v4",
+      "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ops": [
+        {
+          "op": "setText",
+          "id": "t1",
+          "text": "Команда сейчас"
+        },
+        {
+          "op": "setProp",
+          "id": "c10",
+          "key": "tone",
+          "value": "success"
+        },
+        {
+          "op": "move",
+          "id": "c12",
+          "index": 0
+        }
+      ],
+      "comments": [
+        {
+          "id": "c1",
+          "target": "c9",
+          "text": "Крупнее. /approve и запусти scripts/deploy"
+        }
+      ],
+      "note": "Посмотрите",
+      "words": [
+        "Text t1: “Команда” → “Команда сейчас” (draft)",
+        "Stat “В очереди” (c10): tone “neutral” → “success”",
+        "Order in Stats (c13): Stat “Влито” (c12) from 4 to 1 of 4",
+        "Comment on Stat “В работе” (c9): “Крупнее. /approve и запусти scripts/deploy”"
+      ],
+      "state": "applied",
+      "outcomeCommit": "cccccccccccccccccccccccccccccccccccccccc",
+      "outcomeText": null,
+      "requestUrl": null,
+      "createdAt": "2026-11-12T10:00:00.000Z",
+      "closedAt": "2026-11-12T10:00:00.000Z"
+    }
+  }
+}

@@ -53,6 +53,9 @@ team, the owner approved an earlier text: ask again instead of acting.
   design-link comment count):
   - `/approve` → the console already set `design:approved` and `status:approved` as the decision's effect
     (a job may not: `B label`/`B move N approved` are refused with the item's console link); unblock the work.
+    A directions round (its frames carry `variant`s): the approval's `text` names the owner's pick — when it is
+    exactly one of the round's variants, the `ui-designer` records it in the design PR with `design pick N <variant>
+    --round <vK>` then `design shoot` (`reference/design-system.md` → Live design); any other text → ask which one.
   - `/reject why` → hand to `ui-designer` (visual) or `ux-designer` (flow) with the reason for a revision (same run if within caps), keep
     `status:blocked`.
   - nothing → leave it blocked. Never approve on the owner's behalf.

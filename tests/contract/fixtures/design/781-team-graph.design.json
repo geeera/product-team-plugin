@@ -1,0 +1,830 @@
+{
+  "schema": "tc-design/v1",
+  "issue": 781,
+  "round": "v4",
+  "title": "Команда как живая схема",
+  "frames": [
+    {
+      "id": "f781-mac",
+      "name": "Идёт прогон",
+      "state": "running",
+      "device": "mac",
+      "root": {
+        "id": "s48",
+        "type": "stack",
+        "name": "Страница",
+        "layout": {
+          "dir": "col",
+          "gap": "space-6",
+          "pad": "space-8",
+          "align": "stretch",
+          "justify": "start",
+          "wrap": false,
+          "grow": false,
+          "surface": "none"
+        },
+        "children": [
+          {
+            "id": "s8",
+            "type": "stack",
+            "name": "Шапка",
+            "layout": {
+              "dir": "row",
+              "gap": "space-4",
+              "pad": "space-0",
+              "align": "center",
+              "justify": "between",
+              "wrap": false,
+              "grow": false,
+              "surface": "none"
+            },
+            "children": [
+              {
+                "id": "s3",
+                "type": "stack",
+                "name": "Заголовок",
+                "layout": {
+                  "dir": "col",
+                  "gap": "space-1",
+                  "pad": "space-0",
+                  "align": "stretch",
+                  "justify": "start",
+                  "wrap": false,
+                  "grow": false,
+                  "surface": "none"
+                },
+                "children": [
+                  {
+                    "id": "t1",
+                    "type": "text",
+                    "text": "Команда",
+                    "style": "display-xl",
+                    "color": "text"
+                  },
+                  {
+                    "id": "t2",
+                    "type": "text",
+                    "text": "Разработчики работают: в работе 2, в очереди 1. Обновлено 15:11",
+                    "style": "body-sm",
+                    "color": "text-2"
+                  }
+                ]
+              },
+              {
+                "id": "s7",
+                "type": "stack",
+                "name": "Действия",
+                "layout": {
+                  "dir": "row",
+                  "gap": "space-3",
+                  "pad": "space-0",
+                  "align": "center",
+                  "justify": "start",
+                  "wrap": false,
+                  "grow": false,
+                  "surface": "none"
+                },
+                "children": [
+                  {
+                    "id": "c4",
+                    "type": "component",
+                    "component": "LiveDot",
+                    "props": {
+                      "tone": "accent"
+                    }
+                  },
+                  {
+                    "id": "c5",
+                    "type": "component",
+                    "component": "Chip",
+                    "props": {
+                      "label": "Идёт · шаг 3 из 20",
+                      "tone": "accent",
+                      "dot": false
+                    }
+                  },
+                  {
+                    "id": "c6",
+                    "type": "component",
+                    "component": "Button",
+                    "props": {
+                      "label": "Остановить",
+                      "variant": "secondary",
+                      "size": "md",
+                      "icon": "pause"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "c13",
+            "type": "component",
+            "component": "Stats",
+            "props": {
+              "columns": 4
+            },
+            "children": [
+              {
+                "id": "c9",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "В работе",
+                  "value": "2",
+                  "sub": "разработчики",
+                  "tone": "neutral"
+                }
+              },
+              {
+                "id": "c10",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "В очереди",
+                  "value": "1",
+                  "sub": "ждёт раннера",
+                  "tone": "neutral"
+                }
+              },
+              {
+                "id": "c11",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "Ждут слияния",
+                  "value": "2",
+                  "sub": "PR",
+                  "tone": "neutral"
+                }
+              },
+              {
+                "id": "c12",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "Влито",
+                  "value": "3",
+                  "sub": "за прогон",
+                  "tone": "success"
+                }
+              }
+            ]
+          },
+          {
+            "id": "s25",
+            "type": "stack",
+            "name": "Схема",
+            "layout": {
+              "dir": "row",
+              "gap": "space-2",
+              "pad": "space-8",
+              "align": "center",
+              "justify": "start",
+              "wrap": false,
+              "grow": true,
+              "surface": "night"
+            },
+            "children": [
+              {
+                "id": "c14",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "PM",
+                  "family": "intake",
+                  "state": "idle",
+                  "line": "свободна",
+                  "model": "Opus 5.5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c15",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "row",
+                  "active": false
+                }
+              },
+              {
+                "id": "c16",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Очередь",
+                  "family": "plan",
+                  "state": "queued",
+                  "line": "задач: 7",
+                  "model": "",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c17",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "row",
+                  "active": true
+                }
+              },
+              {
+                "id": "c18",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Оркестратор",
+                  "family": "plan",
+                  "state": "working",
+                  "line": "шаг 3 из 20",
+                  "model": "Opus 5.5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c19",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "row",
+                  "active": true
+                }
+              },
+              {
+                "id": "c20",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Разработчики",
+                  "family": "build",
+                  "state": "working",
+                  "line": "в работе 2 · в очереди 1",
+                  "model": "Sonnet 5",
+                  "chips": "#412 #418 ⏱#420"
+                }
+              },
+              {
+                "id": "c21",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "row",
+                  "active": true
+                }
+              },
+              {
+                "id": "c22",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "QA",
+                  "family": "check",
+                  "state": "working",
+                  "line": "в работе 1",
+                  "model": "Sonnet 5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c23",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "row",
+                  "active": false
+                }
+              },
+              {
+                "id": "c24",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Слияние",
+                  "family": "ship",
+                  "state": "queued",
+                  "line": "PR ждут: 2 · влито 3",
+                  "model": "",
+                  "chips": ""
+                }
+              }
+            ]
+          },
+          {
+            "id": "s45",
+            "type": "stack",
+            "name": "Сейчас и PR",
+            "layout": {
+              "dir": "row",
+              "gap": "space-6",
+              "pad": "space-0",
+              "align": "stretch",
+              "justify": "start",
+              "wrap": false,
+              "grow": false,
+              "surface": "none"
+            },
+            "children": [
+              {
+                "id": "s38",
+                "type": "stack",
+                "name": "Сейчас",
+                "layout": {
+                  "dir": "col",
+                  "gap": "space-3",
+                  "pad": "space-0",
+                  "align": "stretch",
+                  "justify": "start",
+                  "wrap": false,
+                  "grow": true,
+                  "surface": "none"
+                },
+                "children": [
+                  {
+                    "id": "c37",
+                    "type": "component",
+                    "component": "Card",
+                    "props": {
+                      "flush": false
+                    },
+                    "children": [
+                      {
+                        "id": "s36",
+                        "type": "stack",
+                        "name": "Сейчас",
+                        "layout": {
+                          "dir": "col",
+                          "gap": "space-3",
+                          "pad": "space-0",
+                          "align": "stretch",
+                          "justify": "start",
+                          "wrap": false,
+                          "grow": false,
+                          "surface": "none"
+                        },
+                        "children": [
+                          {
+                            "id": "t26",
+                            "type": "text",
+                            "text": "Сейчас",
+                            "style": "title",
+                            "color": "text"
+                          },
+                          {
+                            "id": "s29",
+                            "type": "stack",
+                            "name": "Задача #412",
+                            "layout": {
+                              "dir": "row",
+                              "gap": "space-4",
+                              "pad": "space-0",
+                              "align": "center",
+                              "justify": "between",
+                              "wrap": false,
+                              "grow": false,
+                              "surface": "none"
+                            },
+                            "children": [
+                              {
+                                "id": "t27",
+                                "type": "text",
+                                "text": "#412 Ширина доски на iPad · 18 мин",
+                                "style": "body-sm",
+                                "color": "text"
+                              },
+                              {
+                                "id": "c28",
+                                "type": "component",
+                                "component": "Chip",
+                                "props": {
+                                  "label": "PR 455",
+                                  "tone": "accent",
+                                  "dot": false
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "id": "s32",
+                            "type": "stack",
+                            "name": "Задача #418",
+                            "layout": {
+                              "dir": "row",
+                              "gap": "space-4",
+                              "pad": "space-0",
+                              "align": "center",
+                              "justify": "between",
+                              "wrap": false,
+                              "grow": false,
+                              "surface": "none"
+                            },
+                            "children": [
+                              {
+                                "id": "t30",
+                                "type": "text",
+                                "text": "#418 Подписи к экранам · 6 мин",
+                                "style": "body-sm",
+                                "color": "text"
+                              },
+                              {
+                                "id": "c31",
+                                "type": "component",
+                                "component": "Chip",
+                                "props": {
+                                  "label": "в работе",
+                                  "tone": "neutral",
+                                  "dot": true
+                                }
+                              }
+                            ]
+                          },
+                          {
+                            "id": "s35",
+                            "type": "stack",
+                            "name": "Задача #420",
+                            "layout": {
+                              "dir": "row",
+                              "gap": "space-4",
+                              "pad": "space-0",
+                              "align": "center",
+                              "justify": "between",
+                              "wrap": false,
+                              "grow": false,
+                              "surface": "none"
+                            },
+                            "children": [
+                              {
+                                "id": "t33",
+                                "type": "text",
+                                "text": "#420 Тёмная тема мини-карты",
+                                "style": "body-sm",
+                                "color": "text-2"
+                              },
+                              {
+                                "id": "c34",
+                                "type": "component",
+                                "component": "Chip",
+                                "props": {
+                                  "label": "ждёт раннера",
+                                  "tone": "warning",
+                                  "dot": true
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "s44",
+                "type": "stack",
+                "name": "Слияние",
+                "layout": {
+                  "dir": "col",
+                  "gap": "space-3",
+                  "pad": "space-0",
+                  "align": "stretch",
+                  "justify": "start",
+                  "wrap": false,
+                  "grow": true,
+                  "surface": "none"
+                },
+                "children": [
+                  {
+                    "id": "c43",
+                    "type": "component",
+                    "component": "Card",
+                    "props": {
+                      "stamp": "positive",
+                      "flush": false
+                    },
+                    "children": [
+                      {
+                        "id": "s42",
+                        "type": "stack",
+                        "name": "Влито",
+                        "layout": {
+                          "dir": "col",
+                          "gap": "space-2",
+                          "pad": "space-0",
+                          "align": "stretch",
+                          "justify": "start",
+                          "wrap": false,
+                          "grow": false,
+                          "surface": "none"
+                        },
+                        "children": [
+                          {
+                            "id": "t39",
+                            "type": "text",
+                            "text": "Влито за прогон",
+                            "style": "title",
+                            "color": "text"
+                          },
+                          {
+                            "id": "t40",
+                            "type": "text",
+                            "text": "PR 451 · PR 452 · PR 453 — проверки пройдены, CI зелёный",
+                            "style": "body-sm",
+                            "color": "text-2"
+                          },
+                          {
+                            "id": "c41",
+                            "type": "component",
+                            "component": "Meter",
+                            "props": {
+                              "value": 3,
+                              "max": 5
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "c47",
+            "type": "component",
+            "component": "Callout",
+            "props": {
+              "tone": "neutral"
+            },
+            "children": [
+              {
+                "id": "t46",
+                "type": "text",
+                "text": "Помогают: Архитектор · UX · UI · DevOps · Аналитик · Секретарь (выкл.)",
+                "style": "body-sm",
+                "color": "text-2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "f781-phone",
+      "name": "Идёт прогон",
+      "state": "running",
+      "device": "phone",
+      "root": {
+        "id": "s70",
+        "type": "stack",
+        "name": "Страница",
+        "layout": {
+          "dir": "col",
+          "gap": "space-4",
+          "pad": "space-4",
+          "align": "stretch",
+          "justify": "start",
+          "wrap": false,
+          "grow": false,
+          "surface": "none"
+        },
+        "children": [
+          {
+            "id": "t49",
+            "type": "text",
+            "text": "Команда",
+            "style": "display-lg",
+            "color": "text"
+          },
+          {
+            "id": "s52",
+            "type": "stack",
+            "name": "Статус",
+            "layout": {
+              "dir": "row",
+              "gap": "space-2",
+              "pad": "space-0",
+              "align": "center",
+              "justify": "start",
+              "wrap": false,
+              "grow": false,
+              "surface": "none"
+            },
+            "children": [
+              {
+                "id": "c50",
+                "type": "component",
+                "component": "LiveDot",
+                "props": {
+                  "tone": "accent"
+                }
+              },
+              {
+                "id": "c51",
+                "type": "component",
+                "component": "Chip",
+                "props": {
+                  "label": "Идёт · шаг 3 из 20",
+                  "tone": "accent",
+                  "dot": false
+                }
+              }
+            ]
+          },
+          {
+            "id": "c54",
+            "type": "component",
+            "component": "Banner",
+            "props": {
+              "tone": "warning"
+            },
+            "slots": {
+              "text": [
+                {
+                  "id": "t53",
+                  "type": "text",
+                  "text": "Ждёт вашего решения · 1 вопрос",
+                  "style": "body-sm",
+                  "color": "warning-text"
+                }
+              ]
+            }
+          },
+          {
+            "id": "c57",
+            "type": "component",
+            "component": "Stats",
+            "props": {
+              "columns": 2
+            },
+            "children": [
+              {
+                "id": "c55",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "В работе",
+                  "value": "2",
+                  "sub": "",
+                  "tone": "neutral"
+                }
+              },
+              {
+                "id": "c56",
+                "type": "component",
+                "component": "Stat",
+                "props": {
+                  "label": "Влито",
+                  "value": "3",
+                  "sub": "за прогон",
+                  "tone": "success"
+                }
+              }
+            ]
+          },
+          {
+            "id": "s69",
+            "type": "stack",
+            "name": "Схема (колонка)",
+            "layout": {
+              "dir": "col",
+              "gap": "space-2",
+              "pad": "space-4",
+              "align": "center",
+              "justify": "start",
+              "wrap": false,
+              "grow": true,
+              "surface": "night"
+            },
+            "children": [
+              {
+                "id": "c58",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "PM",
+                  "family": "intake",
+                  "state": "idle",
+                  "line": "свободна",
+                  "model": "Opus 5.5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c59",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "col",
+                  "active": false
+                }
+              },
+              {
+                "id": "c60",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Очередь",
+                  "family": "plan",
+                  "state": "queued",
+                  "line": "задач: 7",
+                  "model": "",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c61",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "col",
+                  "active": true
+                }
+              },
+              {
+                "id": "c62",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Оркестратор",
+                  "family": "plan",
+                  "state": "working",
+                  "line": "шаг 3 из 20",
+                  "model": "Opus 5.5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c63",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "col",
+                  "active": true
+                }
+              },
+              {
+                "id": "c64",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Разработчики",
+                  "family": "build",
+                  "state": "working",
+                  "line": "в работе 2 · в очереди 1",
+                  "model": "Sonnet 5",
+                  "chips": "#412 #418 ⏱#420"
+                }
+              },
+              {
+                "id": "c65",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "col",
+                  "active": true
+                }
+              },
+              {
+                "id": "c66",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "QA",
+                  "family": "check",
+                  "state": "working",
+                  "line": "в работе 1",
+                  "model": "Sonnet 5",
+                  "chips": ""
+                }
+              },
+              {
+                "id": "c67",
+                "type": "component",
+                "component": "FlowArrow",
+                "props": {
+                  "dir": "col",
+                  "active": false
+                }
+              },
+              {
+                "id": "c68",
+                "type": "component",
+                "component": "TeamGraphNode",
+                "props": {
+                  "name": "Слияние",
+                  "family": "ship",
+                  "state": "queued",
+                  "line": "PR ждут: 2 · влито 3",
+                  "model": "",
+                  "chips": ""
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

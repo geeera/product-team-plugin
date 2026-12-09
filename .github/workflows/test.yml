@@ -47,7 +47,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: lock
-        run: echo "sha=$(cat tests/contract/console.lock)" >> "$GITHUB_OUTPUT"
+        # A lock that is not one 40-hex sha stops here, before it reaches a checkout or a script.
+        run: |
+          sha="$(cat tests/contract/console.lock)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "console.lock is not a commit sha" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: geeera/team-console
@@ -61,11 +65,63 @@ jobs:
       # (#1103); tests/test_gate_parity.py replays them against ptlib/review.py and `pr gate`.
       # team-console#1172: the live-design fixture the revision fixtures were captured on (tests/test_design.py
       # applies them to it), and the vendored tc-design build is the one of the pinned commit.
-      - run: |
+      # The lock reaches the script through env:, never as ${{ }} text spliced into it.
+      - env:
+          LOCK_SHA: ${{ steps.lock.outputs.sha }}
+        run: |
           diff -q tests/contract/fixtures/design/781-team-graph.design.json \
             team-console/libs/shared/contracts/fixtures/design/781-team-graph.design.json
           test "$(python3 -c 'import json; print(json.load(open("scripts/tc-design/SOURCE.json"))["commit"])')" = \
-            "${{ steps.lock.outputs.sha }}"
+            "$LOCK_SHA"
       - run: |
           diff -q tests/contract/fixtures/gate/review.json team-console/libs/worker/gate/fixtures/review.json
           diff -q tests/contract/fixtures/gate/pr-gate.json team-console/libs/worker/gate/fixtures/pr-gate.json
+
+  tc-design:
+    # team-console#1266: the vendored tc-design build is pinned by its bytes as well as by its commit. This rebuilds
+    # `tc-design:vendor` at the console lock and requires tc-design.mjs and renderer.html to be byte-identical to
+    # scripts/tc-design/, and SOURCE.json's sha256 to be theirs: a hand-edited copy with a matching commit fails.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - id: lock
+        run: |
+          sha="$(cat tests/contract/console.lock)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "console.lock is not a commit sha" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: geeera/team-console
+          ref: ${{ steps.lock.outputs.sha }}
+          path: team-console
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: team-console/.nvmrc
+          cache: npm
+          cache-dependency-path: team-console/package-lock.json
+      - name: Build tc-design at the lock
+        working-directory: team-console
+        env:
+          NX_DAEMON: "false"
+          NX_NO_CLOUD: "true"
+        run: |
+          npm ci --no-audit --no-fund
+          npx nx run tc-design:vendor --skip-nx-cache
+      - name: Vendored bytes match the build
+        run: |
+          built=team-console/dist/tools/tc-design/vendor
+          cmp scripts/tc-design/tc-design.mjs "$built/tc-design.mjs"
+          cmp scripts/tc-design/renderer.html "$built/renderer.html"
+          python3 - "$built/SOURCE.json" <<'PY'
+          import hashlib, json, sys
+          ours = json.load(open("scripts/tc-design/SOURCE.json"))
+          built = json.load(open(sys.argv[1]))
+          for name in ("tc-design.mjs", "renderer.html"):
+              digest = hashlib.sha256(open(f"scripts/tc-design/{name}", "rb").read()).hexdigest()
+              assert ours["files"][name] == built["files"][name] == digest, name
+          assert ours["commit"] == built["commit"], "commit"
+          PY

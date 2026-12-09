@@ -14,6 +14,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -24,9 +26,10 @@ DESIGN_ROOT = Path("docs") / "design"
 DESIGN_DOC_FILE = "design.json"
 SCREENS_FILE = "screens.json"
 # What `tc-design shoot` writes and owns in a round folder (tools/tc-design/src/shoot.ts SHOT_FILE).
-SHOT_FILE = re.compile(r"^(?:mac|phone|custom)-\d{2}-[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}-(?:light|dark)\.png$")
-_NODE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_VARIANT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+# `\Z`, never `$`: in Python `$` also matches before a trailing newline, so "x.png\n" would pass.
+SHOT_FILE = re.compile(r"(?:mac|phone|custom)-\d{2}-[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}-(?:light|dark)\.png\Z")
+_NODE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_VARIANT = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 
 # `@shared/contracts` design-revision.ts
 REVISION_STATES = ("open", "applied", "question", "withdrawn")
@@ -49,8 +52,8 @@ def _text(value: Any, limit: int, *, blank: bool = False) -> bool:
 
 def _comment(value: Any) -> bool:
     return isinstance(value, dict) and set(value) == {"id", "target", "text"} \
-        and isinstance(value.get("id"), str) and bool(_NODE_ID.match(value["id"])) \
-        and isinstance(value.get("target"), str) and bool(_NODE_ID.match(value["target"])) \
+        and isinstance(value.get("id"), str) and bool(_NODE_ID.fullmatch(value["id"])) \
+        and isinstance(value.get("target"), str) and bool(_NODE_ID.fullmatch(value["target"])) \
         and _text(value.get("text"), COMMENT_MAX)
 
 
@@ -152,7 +155,7 @@ def revision_refusal(exc: ConsoleError) -> Optional[str]:
 
 LONG_LIVED = ("dev", "stage", "main", "master")
 # A head branch the job types into git commands: letters, digits and `._/-` only, so no shell or ref syntax.
-_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")
+_BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\Z")
 
 
 def design_pull_of(pulls: Any, issue: int, repo: str, base_sha: str) -> Optional[Dict[str, Any]]:
@@ -166,7 +169,7 @@ def design_pull_of(pulls: Any, issue: int, repo: str, base_sha: str) -> Optional
         head = pull.get("head") if isinstance(pull, dict) else None
         head_repo = (head or {}).get("repo") or {}
         ref, sha = (head or {}).get("ref"), (head or {}).get("sha")
-        if not isinstance(ref, str) or not _BRANCH.match(ref) or ".." in ref or ref.endswith((".lock", "/")) \
+        if not isinstance(ref, str) or not _BRANCH.fullmatch(ref) or ".." in ref or ref.endswith((".lock", "/")) \
                 or not console.is_sha(sha) or ref in LONG_LIVED \
                 or not isinstance(head_repo.get("full_name"), str) or head_repo["full_name"].lower() != repo.lower():
             continue
@@ -232,7 +235,49 @@ def owned_path(repo: Path, folder: Path, path: str) -> bool:
     rel = folder.resolve().relative_to(repo.resolve())
     if target.parent != rel:
         return False
-    return target.name in (DESIGN_DOC_FILE, SCREENS_FILE) or bool(SHOT_FILE.match(target.name))
+    return target.name in (DESIGN_DOC_FILE, SCREENS_FILE) or bool(SHOT_FILE.fullmatch(target.name))
+
+
+def committed_paths(diff: str) -> List[str]:
+    """Every path `git diff --name-only -z <upstream>..HEAD` names: what commits made before the guard changed."""
+    return [path for path in diff.split("\0") if path]
+
+
+def unsafe_shot_targets(folder: Path) -> List[str]:
+    """The names in a round folder `tc-design shoot` would write through to somewhere else, sorted: a link, a
+    hard-linked file, or anything that is not a plain file under a name shoot owns. Shoot rewrites `screens.json`
+    and every shot in place, so one such entry would let a checked-in link aim its write outside the round."""
+    real = folder.resolve()
+    unsafe = []
+    for entry in sorted(folder.iterdir()):
+        if entry.name not in (DESIGN_DOC_FILE, SCREENS_FILE) and not SHOT_FILE.fullmatch(entry.name):
+            continue
+        info = entry.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1 or entry.resolve().parent != real:
+            unsafe.append(entry.name)
+    return unsafe
+
+
+def check_shoot_folder(repo: Path, folder: Path) -> Path:
+    """The real round folder shoot may write into: under the repository's docs/design, reached through no link
+    (no folder between the repository and the round may be one), and with no entry it would write through
+    (`unsafe_shot_targets`). `folder` is taken as given, never resolved first, so a link in it is seen."""
+    repo = repo.resolve()
+    lexical = Path(os.path.abspath(str(folder)))
+    # The repository as this path spells it, outermost first: links above it (macOS /tmp → /private/tmp) are not the
+    # round's business, while a link inside that loops back to the root (`docs/design/x -> ../..`) stays in `parts`.
+    given = next((anc for anc in (*reversed(lexical.parents), lexical) if anc.resolve() == repo), None)
+    parts = lexical.relative_to(given).parts if given is not None else None
+    real = folder.resolve()
+    if parts is None or any(given.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)) \
+            or not real.is_dir() or not _inside(real, repo / DESIGN_ROOT):
+        raise ConsoleError(f"{folder} is not a round folder under {DESIGN_ROOT} of this repository, reached "
+                           "without a link", type="input-invalid")
+    unsafe = unsafe_shot_targets(real)
+    if unsafe:
+        raise ConsoleError(f"the round has entries shoot would write through to another file ({', '.join(unsafe)}):"
+                           " links and hard links are refused; replace them with plain files", type="input-invalid")
+    return real
 
 
 def stray_paths(repo: Path, folder: Path, changed: Iterable[str]) -> List[str]:
@@ -251,7 +296,8 @@ def changed_paths(porcelain: str) -> List[str]:
         if len(entry) < 4:
             continue
         paths.append(entry[3:])
-        if entry[0] in "RC":  # the original path follows as its own entry
+        # A rename or copy in either column (index or worktree) carries the original path as its own entry.
+        if entry[0] in "RC" or entry[1] in "RC":
             if i < len(entries) and entries[i]:
                 paths.append(entries[i])
             i += 1
@@ -280,7 +326,7 @@ def pick(folder: Path, variant: str) -> Tuple[str, int]:
     """Record the owner's pick of a directions round: `picked` in `design.json` (G2; `tc-design shoot` then marks
     the picked variant's screens), or, for an older screenshot round without one, `picked: true` on the
     `screens.json` entries of that variant (their screenshots stay as they are). → (file changed, screens picked)."""
-    if not isinstance(variant, str) or not _VARIANT.match(variant):
+    if not isinstance(variant, str) or not _VARIANT.fullmatch(variant):
         raise ConsoleError("a variant is a short id (letters, digits, _ . -)", type="input-invalid", field="variant")
     doc_path = folder / DESIGN_DOC_FILE
     if doc_path.exists():
@@ -334,11 +380,24 @@ def vendored_tool(root: Path) -> Tuple[Path, Path]:
     return paths[0], paths[1]
 
 
+def _tracked_node_modules(repo: Path) -> bool:
+    """Whether the repository commits anything under node_modules: such a Playwright is the repository's own code."""
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "node_modules"], cwd=str(repo), capture_output=True,
+                                check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return True  # cannot tell: treat it as committed
+    return bool(listed)
+
+
 def playwright_home(repo: Path, environ: Optional[Dict[str, str]] = None) -> Optional[Path]:
-    """Where `shoot` resolves Playwright: the repository when it has it, else PT_PLAYWRIGHT_HOME (a folder outside
-    the repository with `node_modules/playwright`); None when neither has it."""
+    """Where `shoot` resolves Playwright: PT_PLAYWRIGHT_HOME (a folder outside the repository with
+    `node_modules/playwright`) first, else the repository's own installed one; None when neither has it. A Playwright
+    committed into the repository is never used: it would run the repository's code with the job's credentials."""
     env = os.environ if environ is None else environ
-    for candidate in (repo, Path(env["PT_PLAYWRIGHT_HOME"]) if env.get("PT_PLAYWRIGHT_HOME") else None):
-        if candidate is not None and (candidate / "node_modules" / "playwright" / "package.json").is_file():
-            return candidate
+    home = Path(env["PT_PLAYWRIGHT_HOME"]) if env.get("PT_PLAYWRIGHT_HOME") else None
+    if home is not None and (home / "node_modules" / "playwright" / "package.json").is_file():
+        return home
+    if (repo / "node_modules" / "playwright" / "package.json").is_file() and not _tracked_node_modules(repo):
+        return repo
     return None

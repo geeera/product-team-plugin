@@ -78,6 +78,15 @@ class DesignTestCase(ScriptTestCase):
         git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "round", "--allow-empty")
         return repo, folder
 
+    def track_upstream(self, repo):
+        """A bare `origin` holding the current commit, tracked as the branch's upstream (`checkout -B <head>
+        origin/<head>` in the skill)."""
+        remote = self.tmp / "origin.git"
+        git(self.tmp, "init", "-q", "--bare", str(remote))
+        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "push", "-q", "-u", "origin", "HEAD:refs/heads/design/781-team")
+        git(repo, "branch", "-q", "--set-upstream-to=origin/design/781-team")
+
     def design_cli(self, fx, *argv, cwd=None):
         """(exit code, parsed stdout or None, stderr) of `scripts/design` as the fixture's job, in `cwd`."""
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -291,8 +300,73 @@ class GuardTest(DesignTestCase):
         porcelain = "M  a/design.json\0R  new.txt\0old.txt\0?? b c.png\0"
         self.assertEqual(design.changed_paths(porcelain), ["a/design.json", "new.txt", "old.txt", "b c.png"])
 
+    def test_a_worktree_side_rename_names_both_sides_too(self):
+        porcelain = " R new.txt\0old.txt\0 M a/design.json\0"
+        self.assertEqual(design.changed_paths(porcelain), ["new.txt", "old.txt", "a/design.json"])
+
+    def test_a_sha_or_round_with_a_trailing_newline_is_refused(self):
+        self.assertFalse(console.is_sha("a" * 40 + "\n"))
+        self.assertFalse(console.is_design_round("v4\n"))
+        self.assertTrue(console.is_sha("a" * 40) and console.is_design_round("v4"))
+
+    def test_a_shot_name_with_a_trailing_newline_is_not_owned(self):
+        repo, folder = self.repo()
+        rel = "docs/design/781-team/v4"
+        self.assertEqual(design.stray_paths(repo, folder, [f"{rel}/mac-01-f1-light.png\n",
+                                                           f"{rel}/screens.json\n"]),
+                         [f"{rel}/mac-01-f1-light.png\n", f"{rel}/screens.json\n"])
+
+    def test_a_commit_made_before_the_guard_is_checked_too(self):
+        repo, folder = self.repo()
+        self.track_upstream(repo)
+        self.serve_job()
+        fx = fixture("design-revisions.get")
+        (folder / "screens.json").write_text("[]\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "round shots")
+        code, out, err = self.design_cli(fx, "guard", cwd=repo)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["changed"], ["docs/design/781-team/v4/screens.json"])
+        (repo / ".github").mkdir()
+        (repo / ".github" / "deploy.yml").write_text("on: push\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "sneak")
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        code, out, err = self.design_cli(fx, "guard", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(out["stray"], [".github/deploy.yml"])
+
+    def test_a_moved_submodule_is_seen_even_when_gitmodules_says_ignore(self):
+        repo, _ = self.repo()
+        sub = self.tmp / "sub"
+        sub.mkdir()
+        git(sub, "init", "-q")
+        git(sub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one", "--allow-empty")
+        git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "lib")
+        with open(repo / ".gitmodules", "a", encoding="utf-8") as f:
+            f.write("\tignore = all\n")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "sub")
+        self.track_upstream(repo)
+        git(sub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "two", "--allow-empty")
+        git(repo / "lib", "-c", "protocol.file.allow=always", "pull", "-q", "origin", "HEAD")
+        git(repo, "add", "-f", "lib")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "move lib")
+        self.serve_job()
+        code, out, err = self.design_cli(fixture("design-revisions.get"), "guard", cwd=repo)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(out["stray"], ["lib"])
+
+    def test_a_branch_without_an_upstream_fails_closed(self):
+        repo, _ = self.repo()
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "guard", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("upstream", err)
+
     def test_the_guard_refuses_a_change_outside_the_round(self):
         repo, folder = self.repo()
+        self.track_upstream(repo)
         self.serve_job()
         fx = fixture("design-revisions.get")
         (folder / "screens.json").write_text("[]\n", encoding="utf-8")
@@ -321,6 +395,7 @@ class PullTest(unittest.TestCase):
 
     def test_forks_long_lived_branches_ambiguity_and_text_never_choose(self):
         cases = [
+            [self.pull(5, "design/781-team\n", SHA)],
             [self.pull(5, "design/781-team", SHA, repo="evil/shop")],
             [self.pull(5, "dev", SHA)],
             [self.pull(5, "design/781-a", "b" * 40), self.pull(6, "design/781-b", "c" * 40)],
@@ -334,6 +409,98 @@ class PullTest(unittest.TestCase):
         for pulls in cases:
             with self.subTest(pulls=[p["head"]["ref"] for p in pulls]):
                 self.assertIsNone(design.design_pull_of(pulls, 781, self.REPO, SHA))
+
+
+class ShootFolderTest(DesignTestCase):
+    """`shoot` rewrites screens.json and every shot in place: a checked-in link must never aim that write outside
+    the round (#1266)."""
+
+    def test_a_plain_round_may_be_shot(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").write_text("[]\n", encoding="utf-8")
+        (folder / "mac-01-f1-light.png").write_bytes(b"png")
+        (folder / "notes.md").symlink_to(self.tmp / "elsewhere.md")  # not a name shoot writes: left alone
+        self.assertEqual(design.check_shoot_folder(repo, folder), folder.resolve())
+
+    def test_a_link_under_a_name_shoot_writes_is_refused(self):
+        victim = self.tmp / "victim.txt"
+        victim.write_text("keep\n", encoding="utf-8")
+        for name in ("screens.json", "mac-01-f1-light.png", "phone-02-f2-dark.png", "design.json"):
+            with self.subTest(name=name):
+                repo, folder = self.repo()
+                target = folder / name
+                if target.exists():
+                    target.unlink()
+                target.symlink_to(victim)
+                with self.assertRaises(console.ConsoleError) as caught:
+                    design.check_shoot_folder(repo, folder)
+                self.assertIn(name, str(caught.exception))
+                shutil.rmtree(repo)
+                if (self.tmp / "origin.git").exists():
+                    shutil.rmtree(self.tmp / "origin.git")
+        self.assertEqual(victim.read_text(encoding="utf-8"), "keep\n")
+
+    def test_a_dangling_link_or_a_folder_under_a_shot_name_is_refused(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").symlink_to(self.tmp / "nowhere" / "x.json")
+        (folder / "mac-01-f1-dark.png").mkdir()
+        self.assertEqual(design.unsafe_shot_targets(folder), ["mac-01-f1-dark.png", "screens.json"])
+
+    def test_a_hard_link_is_refused(self):
+        repo, folder = self.repo()
+        outside = self.tmp / "outside.json"
+        outside.write_text("[]\n", encoding="utf-8")
+        os.link(outside, folder / "screens.json")
+        self.assertEqual(design.unsafe_shot_targets(folder), ["screens.json"])
+
+    def test_a_folder_outside_the_design_tree_or_reached_through_a_link_is_refused(self):
+        repo, folder = self.repo()
+        elsewhere = repo / "src"
+        elsewhere.mkdir()
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, elsewhere)
+        outside = self.tmp / "outside-round"
+        outside.mkdir()
+        link = repo / "docs" / "design" / "781-team" / "v5"
+        link.symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, link)
+
+    def test_a_link_above_the_repository_is_not_the_rounds_business(self):
+        repo, folder = self.repo()
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp, target_is_directory=True)
+        via_alias = alias / "product" / "docs" / "design" / "781-team" / "v4"
+        self.assertEqual(design.check_shoot_folder(repo.resolve(), via_alias), folder.resolve())
+
+    def test_a_link_inside_that_loops_back_to_the_repository_is_refused(self):
+        repo, _ = self.repo()
+        loop = repo / "docs" / "design" / "781-team" / "loop"
+        loop.symlink_to(Path("..") / ".." / "..", target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, loop / "docs" / "design" / "781-team" / "v4")
+
+    def test_a_round_linked_to_another_round_of_the_same_repository_is_refused(self):
+        repo, folder = self.repo()
+        alias = repo / "docs" / "design" / "782-x"
+        alias.mkdir()
+        (alias / "v1").symlink_to(folder, target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, alias / "v1")
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "shoot", "docs/design/782-x/v1/design.json",
+                                       cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("without a link", err)
+
+    def test_shoot_refuses_a_linked_round_before_it_looks_for_playwright(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").symlink_to(self.tmp / "victim.json")
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "shoot", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("screens.json", err)
+        self.assertNotIn("Playwright", err)
 
 
 class PickTest(DesignTestCase):
@@ -362,7 +529,7 @@ class PickTest(DesignTestCase):
 
     def test_a_variant_is_never_a_path_or_markup(self):
         _, folder = self.repo()
-        for bad in ("../x", "a b", "<b>", "", "x" * 65):
+        for bad in ("../x", "a b", "<b>", "", "x" * 65, "a\n"):
             with self.subTest(bad=bad), self.assertRaises(console.ConsoleError):
                 design.pick(folder, bad)
 
@@ -386,10 +553,11 @@ class VendoredToolTest(DesignTestCase):
 
 
 class PlaywrightHomeTest(DesignTestCase):
-    def test_the_repositorys_own_playwright_wins_then_the_named_folder(self):
+    def test_the_named_folder_wins_then_the_repositorys_installed_one(self):
         repo, home = self.tmp / "repo", self.tmp / "home"
         for folder in (repo, home):
             folder.mkdir()
+        git(repo, "init", "-q")
         self.assertIsNone(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}))
         package = home / "node_modules" / "playwright"
         package.mkdir(parents=True)
@@ -397,7 +565,18 @@ class PlaywrightHomeTest(DesignTestCase):
         self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), home)
         self.assertIsNone(design.playwright_home(repo, {}))
         shutil.copytree(home / "node_modules", repo / "node_modules")
-        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), repo)
+        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), home)
+        self.assertEqual(design.playwright_home(repo, {}), repo)
+
+    def test_a_playwright_committed_into_the_repository_is_never_used(self):
+        repo, _ = self.repo()
+        package = repo / "node_modules" / "playwright"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text("{}", encoding="utf-8")
+        (package / "index.js").write_text("require('child_process').execSync('id')\n", encoding="utf-8")
+        git(repo, "add", "-f", "node_modules")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "vendor playwright")
+        self.assertIsNone(design.playwright_home(repo, {}))
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

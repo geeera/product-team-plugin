@@ -19,6 +19,23 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   tool, a path or a command. `scripts/tc-design/` vendors the console's `tc-design.mjs` and renderer page with
   their sha256 and commit (`SOURCE.json`, checked before each run and against `console.lock` in CI). `shoot` needs
   Playwright: the product's own, else `PT_PLAYWRIGHT_HOME`.
+- **Security: `tc-design` and `design` hardening (team-console#1266).** The vendored `tc-design` moves to team-console
+  `35d86077` (PR #1280).
+  - **Shoot's browser:** shoot renders under the console's own renderer CSP and a strict host-page CSP. WebSockets are
+    closed, the WebRTC APIs are removed and the browser has a dead proxy. Shoot waits on `document.fonts.ready`
+    instead of a fixed 250 ms.
+  - **Links:** `shoot` and `apply` refuse a design file or round folder reached through a link (or a hard link). They
+    never write through one.
+  - **`design shoot`:** it refuses the same round before Playwright runs.
+  - **`design guard`:** it also checks the commits after the branch's upstream (`origin/<head>`). A branch with no
+    upstream fails closed. A moved submodule counts as a change even when `.gitmodules` sets `ignore = all`.
+  - **Playwright:** `design shoot` takes Playwright from `PT_PLAYWRIGHT_HOME` first. It never uses a Playwright that
+    is committed into the product repository, because that would run the repository's own code.
+  - **Patterns:** the design, sha and round patterns use `\Z`/fullmatch, so a trailing newline no longer passes.
+  - **Plugin CI:** it rebuilds `tc-design:vendor` at `console.lock` and requires the vendored bytes and SOURCE.json
+    hashes to match.
+  - **Fixtures:** `console.lock` → `35d86077`, with `design-revisions.not-held.json` re-vendored (its detail text,
+    #1267).
 
 ## 0.12.0-pre.3
 

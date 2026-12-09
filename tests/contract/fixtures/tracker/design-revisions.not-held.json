@@ -21,7 +21,7 @@
       "title": "Forbidden",
       "status": 403,
       "instance": "request-id",
-      "detail": "A revision is answered by the ui-designer job that holds its issue",
+      "detail": "A revision is read and answered by the ui-designer job that holds its issue",
       "reason": "item-not-held"
     }
   }

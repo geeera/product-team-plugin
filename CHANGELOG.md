@@ -36,6 +36,15 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     hashes to match.
   - **Fixtures:** `console.lock` → `35d86077`, with `design-revisions.not-held.json` re-vendored (its detail text,
     #1267).
+- **Fix: `shoot`/`apply` path check (team-console#1282).** The vendored `tc-design` moves to team-console `5b97ab70`
+  (PR #1283), and the contract fixtures are unchanged at that commit.
+  - **Linked repository root:** a repository whose root folder is itself a link (`/x/repolink/docs/design/…`) is no
+    longer refused, as long as no repository sits above the link. A link above the repository (macOS `/tmp`) was
+    already accepted.
+  - **Links out of the repository:** a committed link that leads out of the repository and down into another
+    checkout (`docs/design/up -> ../../..` or `-> /`) is now refused. Before, the check stopped at that checkout's
+    own `.git` and passed. More generally, a round is refused whenever a repository sits above any link on its path,
+    so a linked root inside another repository is refused too.
 
 ## 0.12.0-pre.3
 

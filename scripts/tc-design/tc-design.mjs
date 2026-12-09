@@ -1307,8 +1307,13 @@ function checkFile(file, cwd) {
   return result.ok ? { file, ok: true } : { file, ok: false, reason: result.reason };
 }
 
-// tools/tc-design/src/shoot.ts
+// libs/shared/script-hash/src/lib/script-hash.mjs
 import { createHash } from "node:crypto";
+function scriptHashOf(code) {
+  return `'sha256-${createHash("sha256").update(code, "utf8").digest("base64")}'`;
+}
+
+// tools/tc-design/src/shoot.ts
 var SHOT_FILE = /^(?:mac|phone|custom)-\d{2}-[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}-(?:light|dark)\.png$/;
 var SHOTS_MAX = DESIGN_FILE_LIMIT - 2;
 function deviceWordOf(frame) {
@@ -1354,9 +1359,6 @@ function staleShotsOf(existing, shots) {
 }
 var SHOOT_ORIGIN = "http://tc-design.invalid";
 var RENDER_TIMEOUT_MS = 3e4;
-function scriptHashOf(code) {
-  return `'sha256-${createHash("sha256").update(code, "utf8").digest("base64")}'`;
-}
 var INLINE_SCRIPT = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
 function rendererPolicyOfPage(html) {
   const scripts = [...html.matchAll(INLINE_SCRIPT)];
@@ -1720,19 +1722,19 @@ function roundEscapeOf(cwd, designFile) {
     return "not a plain file (a link, a hard link or a folder); never read or written through";
   if (!existsSync(path)) return null;
   const outside = "its folder is reached through a link (a linked round or design folder); refused";
+  let inRepository = false;
+  let linkBelow = false;
   for (let dir = dirname(path); ; dir = dirname(dir)) {
-    if (lstatSync(dir).isSymbolicLink()) break;
-    if (existsSync(join(dir, ".git"))) return null;
-    if (dirname(dir) === dir) break;
-  }
-  const below = (folder, root) => folder === root || folder.startsWith(`${root}${sep}`);
-  const hasRepository = (() => {
-    for (let dir = dirname(path); dirname(dir) !== dir; dir = dirname(dir)) {
-      if (existsSync(join(dir, ".git"))) return true;
+    const isRoot = dirname(dir) === dir;
+    if (!isRoot && existsSync(join(dir, ".git"))) {
+      if (linkBelow) return outside;
+      inRepository = true;
     }
-    return false;
-  })();
-  if (hasRepository) return outside;
+    linkBelow ||= lstatSync(dir).isSymbolicLink();
+    if (isRoot) break;
+  }
+  if (inRepository) return null;
+  const below = (folder, root) => folder === root || folder.startsWith(`${root}${sep}`);
   return below(realpathSync(dirname(path)), realpathSync(cwd)) ? null : outside;
 }
 function isPlainOrAbsent(path) {

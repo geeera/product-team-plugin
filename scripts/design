@@ -165,7 +165,8 @@ def cmd_check(args) -> int:
 
 
 def cmd_shoot(args) -> int:
-    doc = Path(args.file).resolve() if args.file else round_doc()
+    # Absolute but never resolved: a link on the way to the round stays visible to both checks.
+    doc = Path(os.path.abspath(args.file)) if args.file else round_doc()
     root = repo_root()
     design.check_shoot_folder(root, doc.parent)
     home = design.playwright_home(root)

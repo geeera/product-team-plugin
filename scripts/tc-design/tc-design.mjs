@@ -1,9 +1,21 @@
 #!/usr/bin/env node
 
 // tools/tc-design/src/cli.ts
-import { readdirSync, readFileSync as readFileSync2, rmSync, statSync as statSync2, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync as readFileSync2,
+  realpathSync,
+  rmSync,
+  statSync as statSync2,
+  writeSync
+} from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve as resolve2 } from "node:path";
+import { basename, dirname, join, resolve as resolve2, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // libs/shared/contracts/src/lib/languages.ts
@@ -129,7 +141,7 @@ var DESIGN_COMPONENTS = {
     acceptsChildren: true,
     slots: ["kind", "number", "title", "meta", "action"],
     props: { stamp: enumOf("positive", "negative", "neutral"), seal: TEXT, flush: BOOL },
-    tokens: ["--surface", "--border", "--r-lg", "--shadow-1", "--pad-card"]
+    tokens: ["--surface", "--border", "--r-surface", "--shadow-1", "--pad-card"]
   },
   Callout: {
     source: "kit",
@@ -150,7 +162,7 @@ var DESIGN_COMPONENTS = {
     acceptsChildren: true,
     slots: NONE,
     props: { tone: enumOf("neutral", "success", "warning", "danger"), loading: BOOL, loadingLabel: TEXT },
-    tokens: ["--surface", "--border", "--r-lg", "--pad-card"]
+    tokens: ["--surface", "--border", "--r-surface", "--pad-card"]
   },
   StateBlock: {
     source: "kit",
@@ -206,7 +218,7 @@ var DESIGN_COMPONENTS = {
     acceptsChildren: true,
     slots: NONE,
     props: { plain: BOOL, grid: BOOL },
-    tokens: ["--surface", "--border", "--r-lg"]
+    tokens: ["--surface", "--border", "--r-surface"]
   },
   ListHeading: {
     source: "kit",
@@ -249,7 +261,7 @@ var DESIGN_COMPONENTS = {
     acceptsChildren: true,
     slots: ["action"],
     props: { heading: TEXT, count: intIn(0, 9999) },
-    tokens: ["--bg-sunken", "--r-lg", "--lane-cell-h"]
+    tokens: ["--bg-sunken", "--r-md", "--lane-cell-h"]
   },
   Switch: {
     source: "kit",
@@ -750,6 +762,26 @@ function parseDesignDoc(text) {
 }
 
 // libs/shared/contracts/src/lib/design-renderer-protocol.ts
+var DESIGN_RENDERER_PATH = "/design-renderer/";
+function designRendererPolicyOf(scriptHash) {
+  return [
+    "default-src 'none'",
+    `script-src ${scriptHash}`,
+    // Angular adds component styles as <style> elements at run time; nothing can load through it (no network).
+    "style-src 'unsafe-inline'",
+    "font-src data:",
+    "img-src data:",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "manifest-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+    "sandbox allow-scripts"
+  ].join("; ");
+}
 var DESIGN_PROTOCOL_VERSION = 1;
 var DESIGN_LANGS = LANGUAGES;
 
@@ -1276,6 +1308,7 @@ function checkFile(file, cwd) {
 }
 
 // tools/tc-design/src/shoot.ts
+import { createHash } from "node:crypto";
 var SHOT_FILE = /^(?:mac|phone|custom)-\d{2}-[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}-(?:light|dark)\.png$/;
 var SHOTS_MAX = DESIGN_FILE_LIMIT - 2;
 function deviceWordOf(frame) {
@@ -1321,7 +1354,42 @@ function staleShotsOf(existing, shots) {
 }
 var SHOOT_ORIGIN = "http://tc-design.invalid";
 var RENDER_TIMEOUT_MS = 3e4;
-var SETTLE_MS = 250;
+function scriptHashOf(code) {
+  return `'sha256-${createHash("sha256").update(code, "utf8").digest("base64")}'`;
+}
+var INLINE_SCRIPT = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+function rendererPolicyOfPage(html) {
+  const scripts = [...html.matchAll(INLINE_SCRIPT)];
+  if (scripts.length !== 1 || /<script\b[^>]*\bsrc=/i.test(html)) {
+    throw new Error("the renderer page must carry exactly one inline script and no script file");
+  }
+  return designRendererPolicyOf(scriptHashOf(scripts[0]?.[1] ?? ""));
+}
+function hostPolicyOf(hostHtml) {
+  const script = [...hostHtml.matchAll(INLINE_SCRIPT)][0]?.[1] ?? "";
+  return [
+    "default-src 'none'",
+    `script-src ${scriptHashOf(script)}`,
+    "style-src 'unsafe-inline'",
+    `frame-src ${SHOOT_ORIGIN}${DESIGN_RENDERER_PATH}`,
+    "connect-src 'none'",
+    "img-src 'none'",
+    "font-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'"
+  ].join("; ");
+}
+var NO_WEBRTC_SCRIPT = `for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCSessionDescription', 'RTCIceCandidate', 'WebTransport']) { try { delete globalThis[name]; } catch {} }`;
+var SHOOT_LAUNCH_ARGS = [
+  "--force-webrtc-ip-handling-policy",
+  "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+  // A proxy that answers nothing: the routes fulfil or abort every request first, so only traffic that slips past
+  // them (a WebRTC relay over TCP) would ever reach it, and it goes nowhere.
+  "--proxy-server=http://127.0.0.1:9",
+  "--proxy-bypass-list=<-loopback>"
+];
 function hostPageOf(size) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}iframe{border:0;display:block}</style></head><body><iframe id="renderer" title="design" sandbox="allow-scripts" referrerpolicy="no-referrer" width="${String(size.w)}" height="${String(size.h)}" src="/design-renderer/"></iframe><script>
 window.__tc = { ready: false, answers: {} };
@@ -1334,8 +1402,42 @@ window.addEventListener('message', (event) => {
 window.__tcRender = (message) => frame.contentWindow.postMessage(message, '*');
 </script></body></html>`;
 }
+var POLL_MS = 25;
+async function waitUntil(page, expression, what) {
+  const deadline = Date.now() + RENDER_TIMEOUT_MS;
+  while (await page.evaluate(expression) !== true) {
+    if (Date.now() > deadline)
+      throw new Error(`timed out after ${String(RENDER_TIMEOUT_MS)} ms waiting for ${what}`);
+    await new Promise((done) => setTimeout(done, POLL_MS));
+  }
+}
+function securityHeadersOf(policy) {
+  return { "content-security-policy": policy, "referrer-policy": "no-referrer" };
+}
+async function fontsReady(page) {
+  const main = page.mainFrame();
+  const frame = page.frames().find((candidate) => candidate.parentFrame() === main);
+  if (frame === void 0) throw new Error("the renderer frame is gone");
+  let timer;
+  const timeout = new Promise((_, fail2) => {
+    timer = setTimeout(() => {
+      fail2(new Error(`timed out after ${String(RENDER_TIMEOUT_MS)} ms waiting for the renderer's fonts`));
+    }, RENDER_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([
+      frame.evaluate(
+        "document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.fonts.status)))))"
+      ),
+      timeout
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 async function playwrightRenderer(chromium, rendererHtml, lang) {
-  const browser = await chromium.launch({ headless: true });
+  const rendererPolicy = rendererPolicyOfPage(rendererHtml);
+  const browser = await chromium.launch({ headless: true, args: SHOOT_LAUNCH_ARGS });
   let seq = 0;
   return {
     async render(doc, shot) {
@@ -1347,20 +1449,37 @@ async function playwrightRenderer(chromium, rendererHtml, lang) {
         javaScriptEnabled: true
       });
       try {
-        const page = await context.newPage();
-        await page.route("**/*", async (route) => {
+        const hostHtml = hostPageOf(shot.size);
+        const hostPolicy = hostPolicyOf(hostHtml);
+        await context.route("**/*", async (route) => {
           const url = new URL(route.request().url());
           if (url.origin !== SHOOT_ORIGIN) return route.abort();
           if (url.pathname === "/") {
-            return route.fulfill({ status: 200, contentType: "text/html", body: hostPageOf(shot.size) });
+            return route.fulfill({
+              status: 200,
+              contentType: "text/html",
+              body: hostHtml,
+              headers: securityHeadersOf(hostPolicy)
+            });
           }
-          if (url.pathname === "/design-renderer/") {
-            return route.fulfill({ status: 200, contentType: "text/html", body: rendererHtml });
+          if (url.pathname === DESIGN_RENDERER_PATH) {
+            return route.fulfill({
+              status: 200,
+              contentType: "text/html",
+              body: rendererHtml,
+              headers: securityHeadersOf(rendererPolicy)
+            });
           }
           return route.abort();
         });
+        await context.routeWebSocket(
+          /.*/,
+          async (ws) => ws.close({ code: 1008, reason: "no network while shooting" })
+        );
+        await context.addInitScript({ content: NO_WEBRTC_SCRIPT });
+        const page = await context.newPage();
         await page.goto(`${SHOOT_ORIGIN}/`);
-        await page.waitForFunction("window.__tc.ready === true", void 0, { timeout: RENDER_TIMEOUT_MS });
+        await waitUntil(page, "window.__tc.ready === true", "the renderer page to be ready");
         seq += 1;
         const message = {
           kind: "tc-design:render",
@@ -1374,16 +1493,14 @@ async function playwrightRenderer(chromium, rendererHtml, lang) {
           mode: "view"
         };
         await page.evaluate(`window.__tcRender(${JSON.stringify(message)})`);
-        await page.waitForFunction(`window.__tc.answers[${String(seq)}] !== undefined`, void 0, {
-          timeout: RENDER_TIMEOUT_MS
-        });
+        await waitUntil(page, `window.__tc.answers[${String(seq)}] !== undefined`, "the renderer to answer");
         const answer = await page.evaluate(`window.__tc.answers[${String(seq)}]`);
         if (answer.kind !== "tc-design:rendered") {
           throw new Error(
             `the renderer could not draw ${shot.frameId} (${shot.theme}): ${answer.reason ?? "failed"}${answer.value ? ` \u201C${answer.value}\u201D` : ""}${answer.detail ? `: ${answer.detail}` : ""}`
           );
         }
-        await page.waitForTimeout(SETTLE_MS);
+        await fontsReady(page);
         return await page.screenshot({ type: "png" });
       } finally {
         await context.close();
@@ -1493,6 +1610,11 @@ function check(patterns, io) {
 function apply(args, io) {
   if (args.length !== 2) throw new UsageError(USAGE);
   const [designFile, revisionFile] = args;
+  const escape = roundEscapeOf(io.cwd, designFile);
+  if (escape !== null) {
+    io.out(`FAIL  ${designFile}: ${escape}`);
+    return 1;
+  }
   const docText = readBounded(io.cwd, designFile, DESIGN_DOC_MAX_BYTES, "design");
   const revisionText = readBounded(io.cwd, revisionFile, REVISION_MAX_BYTES, "revision");
   const result = applyRevision(docText, revisionText);
@@ -1501,7 +1623,8 @@ function apply(args, io) {
     return 1;
   }
   if (result.applied.length > 0) {
-    writeFileSync(resolve2(io.cwd, designFile), designFileTextOf(result.doc));
+    const path = resolve2(io.cwd, designFile);
+    writeOwnFile(realpathSync(dirname(path)), basename(path), designFileTextOf(result.doc));
   }
   for (const line of result.applied) {
     io.out(`applied      ops[${String(line.index)}] ${JSON.stringify(line.words)}`);
@@ -1544,6 +1667,11 @@ function shootArgsOf(args) {
 }
 async function shoot(args, io) {
   const options = shootArgsOf(args);
+  const escape = roundEscapeOf(io.cwd, options.design);
+  if (escape !== null) {
+    io.out(`FAIL  ${options.design}: ${escape}`);
+    return 1;
+  }
   const parsed = parseDesignDoc(readBounded(io.cwd, options.design, DESIGN_DOC_MAX_BYTES, "design"));
   if (!parsed.ok) {
     io.out(`FAIL  ${options.design}: ${reasonText(parsed.reason)}`);
@@ -1557,23 +1685,79 @@ async function shoot(args, io) {
     return 1;
   }
   const rendererHtml = readBounded(io.cwd, options.renderer, RENDERER_MAX_BYTES, "renderer page");
-  const folder = dirname(resolve2(io.cwd, options.design));
+  const folder = realpathSync(dirname(resolve2(io.cwd, options.design)));
+  const targets = [...shots.map((shot) => shot.file), SCREENS_FILE];
+  const unsafe = targets.filter((name) => !isPlainOrAbsent(join(folder, name)));
+  if (unsafe.length > 0) {
+    io.out(
+      `FAIL  ${options.design}: ${unsafe.join(", ")} ${unsafe.length === 1 ? "is" : "are"} not a plain file of the round (a link, a hard link or a folder); shoot never writes through one`
+    );
+    return 1;
+  }
   const renderer = await (io.renderer ?? defaultRenderer(io.cwd))(rendererHtml, options.lang);
   try {
     for (const shot of shots) {
-      writeFileSync(join(folder, shot.file), await renderer.render(parsed.doc, shot));
+      writeOwnFile(folder, shot.file, await renderer.render(parsed.doc, shot));
       io.out(`shot  ${shot.file}`);
     }
   } finally {
     await renderer.close();
   }
   for (const file of staleShotsOf(readdirSync(folder), shots)) {
+    const info = lstatSync(join(folder, file));
+    if (!info.isFile() && !info.isSymbolicLink()) continue;
     rmSync(join(folder, file));
     io.out(`gone  ${file}`);
   }
-  writeFileSync(join(folder, "screens.json"), screensJsonOf(shots));
+  writeOwnFile(folder, SCREENS_FILE, screensJsonOf(shots));
   io.out(`tc-design: ${String(shots.length)} screenshots and screens.json`);
   return 0;
+}
+var SCREENS_FILE = "screens.json";
+function roundEscapeOf(cwd, designFile) {
+  const path = resolve2(cwd, designFile);
+  if (!isPlainOrAbsent(path))
+    return "not a plain file (a link, a hard link or a folder); never read or written through";
+  if (!existsSync(path)) return null;
+  const outside = "its folder is reached through a link (a linked round or design folder); refused";
+  for (let dir = dirname(path); ; dir = dirname(dir)) {
+    if (lstatSync(dir).isSymbolicLink()) break;
+    if (existsSync(join(dir, ".git"))) return null;
+    if (dirname(dir) === dir) break;
+  }
+  const below = (folder, root) => folder === root || folder.startsWith(`${root}${sep}`);
+  const hasRepository = (() => {
+    for (let dir = dirname(path); dirname(dir) !== dir; dir = dirname(dir)) {
+      if (existsSync(join(dir, ".git"))) return true;
+    }
+    return false;
+  })();
+  if (hasRepository) return outside;
+  return below(realpathSync(dirname(path)), realpathSync(cwd)) ? null : outside;
+}
+function isPlainOrAbsent(path) {
+  try {
+    const info = lstatSync(path);
+    return info.isFile() && info.nlink === 1;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return true;
+    throw error;
+  }
+}
+function writeOwnFile(folder, name, data) {
+  const path = join(folder, name);
+  if (!isPlainOrAbsent(path)) throw new Error(`tc-design: ${name} is not a plain file of the round`);
+  const fd = openSync(
+    path,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+    420
+  );
+  try {
+    const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+    for (let done = 0; done < bytes.length; ) done += writeSync(fd, bytes, done);
+  } finally {
+    closeSync(fd);
+  }
 }
 function defaultRenderer(cwd) {
   return async (html, lang) => {

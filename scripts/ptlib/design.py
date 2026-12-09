@@ -258,13 +258,20 @@ def unsafe_shot_targets(folder: Path) -> List[str]:
 
 
 def check_shoot_folder(repo: Path, folder: Path) -> Path:
-    """The real round folder shoot may write into: inside the repository, reached through no link, and with no
-    entry it would write through (`unsafe_shot_targets`)."""
+    """The real round folder shoot may write into: under the repository's docs/design, reached through no link
+    (no folder between the repository and the round may be one), and with no entry it would write through
+    (`unsafe_shot_targets`). `folder` is taken as given, never resolved first, so a link in it is seen."""
+    given = Path(os.path.abspath(str(repo)))
     repo = repo.resolve()
+    try:
+        parts = Path(os.path.abspath(str(folder))).relative_to(given).parts
+    except ValueError:
+        parts = None
     real = folder.resolve()
-    if folder.is_symlink() or not real.is_dir() or not _inside(real, repo / DESIGN_ROOT):
-        raise ConsoleError(f"{folder} is not a round folder under {DESIGN_ROOT} of this repository",
-                           type="input-invalid")
+    if parts is None or any(given.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)) \
+            or not real.is_dir() or not _inside(real, repo / DESIGN_ROOT):
+        raise ConsoleError(f"{folder} is not a round folder under {DESIGN_ROOT} of this repository, reached "
+                           "without a link", type="input-invalid")
     unsafe = unsafe_shot_targets(real)
     if unsafe:
         raise ConsoleError(f"the round has entries shoot would write through to another file ({', '.join(unsafe)}):"

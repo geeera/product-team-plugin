@@ -440,6 +440,19 @@ class ShootFolderTest(DesignTestCase):
         with self.assertRaises(console.ConsoleError):
             design.check_shoot_folder(repo, link)
 
+    def test_a_round_linked_to_another_round_of_the_same_repository_is_refused(self):
+        repo, folder = self.repo()
+        alias = repo / "docs" / "design" / "782-x"
+        alias.mkdir()
+        (alias / "v1").symlink_to(folder, target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, alias / "v1")
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "shoot", "docs/design/782-x/v1/design.json",
+                                       cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("without a link", err)
+
     def test_shoot_refuses_a_linked_round_before_it_looks_for_playwright(self):
         repo, folder = self.repo()
         (folder / "screens.json").symlink_to(self.tmp / "victim.json")

@@ -304,6 +304,11 @@ class GuardTest(DesignTestCase):
         porcelain = " R new.txt\0old.txt\0 M a/design.json\0"
         self.assertEqual(design.changed_paths(porcelain), ["new.txt", "old.txt", "a/design.json"])
 
+    def test_a_sha_or_round_with_a_trailing_newline_is_refused(self):
+        self.assertFalse(console.is_sha("a" * 40 + "\n"))
+        self.assertFalse(console.is_design_round("v4\n"))
+        self.assertTrue(console.is_sha("a" * 40) and console.is_design_round("v4"))
+
     def test_a_shot_name_with_a_trailing_newline_is_not_owned(self):
         repo, folder = self.repo()
         rel = "docs/design/781-team/v4"
@@ -330,6 +335,27 @@ class GuardTest(DesignTestCase):
         code, out, err = self.design_cli(fx, "guard", cwd=repo)
         self.assertEqual(code, 1)
         self.assertEqual(out["stray"], [".github/deploy.yml"])
+
+    def test_a_moved_submodule_is_seen_even_when_gitmodules_says_ignore(self):
+        repo, _ = self.repo()
+        sub = self.tmp / "sub"
+        sub.mkdir()
+        git(sub, "init", "-q")
+        git(sub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one", "--allow-empty")
+        git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "lib")
+        with open(repo / ".gitmodules", "a", encoding="utf-8") as f:
+            f.write("\tignore = all\n")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "sub")
+        self.track_upstream(repo)
+        git(sub, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "two", "--allow-empty")
+        git(repo / "lib", "-c", "protocol.file.allow=always", "pull", "-q", "origin", "HEAD")
+        git(repo, "add", "-f", "lib")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "move lib")
+        self.serve_job()
+        code, out, err = self.design_cli(fixture("design-revisions.get"), "guard", cwd=repo)
+        self.assertEqual(code, 1, err)
+        self.assertEqual(out["stray"], ["lib"])
 
     def test_a_branch_without_an_upstream_fails_closed(self):
         repo, _ = self.repo()
@@ -440,6 +466,13 @@ class ShootFolderTest(DesignTestCase):
         with self.assertRaises(console.ConsoleError):
             design.check_shoot_folder(repo, link)
 
+    def test_a_link_above_the_repository_is_not_the_rounds_business(self):
+        repo, folder = self.repo()
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp, target_is_directory=True)
+        via_alias = alias / "product" / "docs" / "design" / "781-team" / "v4"
+        self.assertEqual(design.check_shoot_folder(repo.resolve(), via_alias), folder.resolve())
+
     def test_a_round_linked_to_another_round_of_the_same_repository_is_refused(self):
         repo, folder = self.repo()
         alias = repo / "docs" / "design" / "782-x"
@@ -513,10 +546,11 @@ class VendoredToolTest(DesignTestCase):
 
 
 class PlaywrightHomeTest(DesignTestCase):
-    def test_the_repositorys_own_playwright_wins_then_the_named_folder(self):
+    def test_the_named_folder_wins_then_the_repositorys_installed_one(self):
         repo, home = self.tmp / "repo", self.tmp / "home"
         for folder in (repo, home):
             folder.mkdir()
+        git(repo, "init", "-q")
         self.assertIsNone(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}))
         package = home / "node_modules" / "playwright"
         package.mkdir(parents=True)
@@ -524,7 +558,18 @@ class PlaywrightHomeTest(DesignTestCase):
         self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), home)
         self.assertIsNone(design.playwright_home(repo, {}))
         shutil.copytree(home / "node_modules", repo / "node_modules")
-        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), repo)
+        self.assertEqual(design.playwright_home(repo, {"PT_PLAYWRIGHT_HOME": str(home)}), home)
+        self.assertEqual(design.playwright_home(repo, {}), repo)
+
+    def test_a_playwright_committed_into_the_repository_is_never_used(self):
+        repo, _ = self.repo()
+        package = repo / "node_modules" / "playwright"
+        package.mkdir(parents=True)
+        (package / "package.json").write_text("{}", encoding="utf-8")
+        (package / "index.js").write_text("require('child_process').execSync('id')\n", encoding="utf-8")
+        git(repo, "add", "-f", "node_modules")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "vendor playwright")
+        self.assertIsNone(design.playwright_home(repo, {}))
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

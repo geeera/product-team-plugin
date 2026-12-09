@@ -28,8 +28,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     never write through one.
   - **`design shoot`:** it refuses the same round before Playwright runs.
   - **`design guard`:** it also checks the commits after the branch's upstream (`origin/<head>`). A branch with no
-    upstream fails closed.
-  - **Patterns:** the design patterns use `\Z`/fullmatch, so a trailing newline no longer passes.
+    upstream fails closed. A moved submodule counts as a change even when `.gitmodules` sets `ignore = all`.
+  - **Playwright:** `design shoot` takes Playwright from `PT_PLAYWRIGHT_HOME` first. It never uses a Playwright that
+    is committed into the product repository, because that would run the repository's own code.
+  - **Patterns:** the design, sha and round patterns use `\Z`/fullmatch, so a trailing newline no longer passes.
   - **Plugin CI:** it rebuilds `tc-design:vendor` at `console.lock` and requires the vendored bytes and SOURCE.json
     hashes to match.
   - **Fixtures:** `console.lock` → `35d86077`, with `design-revisions.not-held.json` re-vendored (its detail text,

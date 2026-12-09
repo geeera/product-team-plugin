@@ -721,11 +721,11 @@ def child_refusal(exc: ConsoleError) -> Optional[str]:
 # a pull request; the console binds each to the head SHA it holds, never to one the request names.
 REVIEW_ROLES = ("qa", "reviewer", "security")
 REVIEW_NOTE_MAX_LENGTH = 1000
-_SHA = re.compile(r"^[0-9a-f]{40}$")
+_SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
 def is_sha(value: Any) -> bool:
-    return isinstance(value, str) and bool(_SHA.match(value))
+    return isinstance(value, str) and bool(_SHA.fullmatch(value))
 
 
 def check_review_input(pr: Any, roles: List[str], note: Optional[str]) -> None:
@@ -773,11 +773,11 @@ def review_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"pr": pr, "head_sha": head_sha, "role": role}
 
 
-_DESIGN_ROUND = re.compile(r"^v[1-9][0-9]{0,2}$")
+_DESIGN_ROUND = re.compile(r"v[1-9][0-9]{0,2}\Z")
 
 
 def is_design_round(value: Any) -> bool:
-    return isinstance(value, str) and bool(_DESIGN_ROUND.match(value))
+    return isinstance(value, str) and bool(_DESIGN_ROUND.fullmatch(value))
 
 
 def design_revision_payload(dto: Dict[str, Any]) -> Optional[Dict[str, str]]:

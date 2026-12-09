@@ -27,8 +27,8 @@
                               screens.json entries of an older screenshot round (its screenshots stay)
 
 The vendored `tc-design.mjs` and `renderer.html` (scripts/tc-design/) are checked against SOURCE.json before each run.
-`shoot` needs Playwright: the repository's own, else PT_PLAYWRIGHT_HOME (a folder outside the repository with
-`node_modules/playwright` and its Chromium).
+`shoot` needs Playwright: PT_PLAYWRIGHT_HOME (a folder outside the repository with `node_modules/playwright` and
+its Chromium), else the repository's own installed one (never one committed into the repository).
 """
 from __future__ import annotations
 
@@ -197,11 +197,13 @@ def cmd_guard(_args) -> int:
     t = target()
     root = repo_root().resolve()
     folder = design.round_dir(root, t["issue"], t["round"])
-    status = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"], cwd=str(root),
-                            capture_output=True, text=True, check=True).stdout
+    # --ignore-submodules=none: the repository's own .gitmodules (`ignore = all`) must not hide a moved submodule.
+    status = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                             "--ignore-submodules=none"], cwd=str(root), capture_output=True, text=True,
+                            check=True).stdout
     upstream = upstream_of(root)
     committed = design.committed_paths(git_out(root, "diff", "--name-only", "-z", "--no-renames",
-                                               f"{upstream}..HEAD"))
+                                               "--ignore-submodules=none", f"{upstream}..HEAD"))
     changed = sorted(set(design.changed_paths(status)) | set(committed))
     stray = design.stray_paths(root, folder, changed)
     out({"folder": str(folder.relative_to(root)), "upstream": upstream, "changed": changed, "stray": stray})

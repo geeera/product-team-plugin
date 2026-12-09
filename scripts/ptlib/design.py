@@ -261,12 +261,11 @@ def check_shoot_folder(repo: Path, folder: Path) -> Path:
     """The real round folder shoot may write into: under the repository's docs/design, reached through no link
     (no folder between the repository and the round may be one), and with no entry it would write through
     (`unsafe_shot_targets`). `folder` is taken as given, never resolved first, so a link in it is seen."""
-    given = Path(os.path.abspath(str(repo)))
     repo = repo.resolve()
-    try:
-        parts = Path(os.path.abspath(str(folder))).relative_to(given).parts
-    except ValueError:
-        parts = None
+    lexical = Path(os.path.abspath(str(folder)))
+    # The repository as this path spells it: links above it (macOS /tmp → /private/tmp) are not the round's business.
+    given = next((anc for anc in (lexical, *lexical.parents) if anc.resolve() == repo), None)
+    parts = lexical.relative_to(given).parts if given is not None else None
     real = folder.resolve()
     if parts is None or any(given.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)) \
             or not real.is_dir() or not _inside(real, repo / DESIGN_ROOT):
@@ -379,11 +378,26 @@ def vendored_tool(root: Path) -> Tuple[Path, Path]:
     return paths[0], paths[1]
 
 
+def _tracked_node_modules(repo: Path) -> bool:
+    """Whether the repository commits anything under node_modules: such a Playwright is the repository's own code."""
+    import subprocess
+
+    try:
+        listed = subprocess.run(["git", "ls-files", "-z", "--", "node_modules"], cwd=str(repo), capture_output=True,
+                                check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return True  # cannot tell: treat it as committed
+    return bool(listed)
+
+
 def playwright_home(repo: Path, environ: Optional[Dict[str, str]] = None) -> Optional[Path]:
-    """Where `shoot` resolves Playwright: the repository when it has it, else PT_PLAYWRIGHT_HOME (a folder outside
-    the repository with `node_modules/playwright`); None when neither has it."""
+    """Where `shoot` resolves Playwright: PT_PLAYWRIGHT_HOME (a folder outside the repository with
+    `node_modules/playwright`) first, else the repository's own installed one; None when neither has it. A Playwright
+    committed into the repository is never used: it would run the repository's code with the job's credentials."""
     env = os.environ if environ is None else environ
-    for candidate in (repo, Path(env["PT_PLAYWRIGHT_HOME"]) if env.get("PT_PLAYWRIGHT_HOME") else None):
-        if candidate is not None and (candidate / "node_modules" / "playwright" / "package.json").is_file():
-            return candidate
+    home = Path(env["PT_PLAYWRIGHT_HOME"]) if env.get("PT_PLAYWRIGHT_HOME") else None
+    if home is not None and (home / "node_modules" / "playwright" / "package.json").is_file():
+        return home
+    if (repo / "node_modules" / "playwright" / "package.json").is_file() and not _tracked_node_modules(repo):
+        return repo
     return None

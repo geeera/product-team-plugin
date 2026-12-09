@@ -1,8 +1,8 @@
 {
   "repository": "geeera/team-console",
-  "commit": "35d86077e9adee28ffac18fa0c73263ac80a2d4f",
+  "commit": "5b97ab70551fb082ea14ec4ae280c66e6bbcee6d",
   "files": {
-    "tc-design.mjs": "7a99a3adb615ecef00fe9d232503dad612527680911278e0cb967157c6fe7f0f",
+    "tc-design.mjs": "8f12afd9a716fd96199c81c5349a013d997ed49f71c74118072e616d296e6618",
     "renderer.html": "d97f1ad20a7f922b7228960b90d90f320c6610658cd92223e853061da0b2697b"
   }
 }

@@ -580,6 +580,57 @@ class PlaywrightHomeTest(DesignTestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
+class VendoredRoundCheckTest(DesignTestCase):
+    """The vendored build's own round check (`roundEscapeOf`, team-console#1282), called without `design shoot`'s
+    pre-check: it is the only guard `apply` has. Shoot past the check stops at the missing Playwright."""
+
+    def tool(self, *args):
+        tool, renderer = design.vendored_tool(ROOT / "scripts")
+        argv = [*args, "--renderer", str(renderer)] if args[0] == "shoot" else list(args)
+        run = subprocess.run(["node", str(tool), *argv], capture_output=True, text=True, cwd=str(self.tmp))
+        return run.returncode, run.stdout + run.stderr
+
+    def assert_refused(self, doc):
+        for args in (("shoot", str(doc)), ("apply", str(doc), str(self.tmp / "absent.json"))):
+            code, text = self.tool(*args)
+            self.assertEqual(code, 1, text)
+            self.assertIn("reached through a link", text)
+
+    def test_a_repository_whose_root_is_a_link_passes_the_check(self):
+        repo, folder = self.repo()
+        (self.tmp / "repolink").symlink_to(repo)
+        code, text = self.tool("shoot", str(self.tmp / "repolink" / folder.relative_to(repo) / "design.json"))
+        self.assertNotIn("reached through a link", text)
+        self.assertIn("needs Playwright", text, (code, text))
+
+    def test_a_linked_root_inside_another_repository_is_refused(self):
+        repo, folder = self.repo()
+        outer = self.tmp / "outer"
+        outer.mkdir()
+        git(outer, "init", "-q")
+        (outer / "repolink").symlink_to(repo)
+        self.assert_refused(outer / "repolink" / folder.relative_to(repo) / "design.json")
+
+    def test_a_link_out_of_the_repository_into_another_checkout_is_refused(self):
+        repo, folder = self.repo()
+        other = self.tmp / "other"
+        other_folder = other / folder.relative_to(repo)
+        other_folder.mkdir(parents=True)
+        shutil.copy(DESIGN_DOC, other_folder / "design.json")
+        git(other, "init", "-q")
+        up = repo / "docs" / "design" / "up"
+        for target, down in ((Path("../../.."), Path("other")), (Path("/"), other.relative_to("/"))):
+            with self.subTest(link=str(target)):
+                up.symlink_to(target)
+                try:
+                    self.assert_refused(up / down / folder.relative_to(repo) / "design.json")
+                finally:
+                    up.unlink()
+        self.assertEqual(sorted(p.name for p in other_folder.iterdir()), ["design.json"])
+        self.assertEqual(other_folder.joinpath("design.json").read_bytes(), DESIGN_DOC.read_bytes())
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
 class ApplyEndToEndTest(DesignTestCase):
     """The captured revision applied to the round it was captured on, through the vendored build."""
 

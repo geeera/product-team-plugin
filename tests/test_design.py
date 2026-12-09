@@ -473,6 +473,13 @@ class ShootFolderTest(DesignTestCase):
         via_alias = alias / "product" / "docs" / "design" / "781-team" / "v4"
         self.assertEqual(design.check_shoot_folder(repo.resolve(), via_alias), folder.resolve())
 
+    def test_a_link_inside_that_loops_back_to_the_repository_is_refused(self):
+        repo, _ = self.repo()
+        loop = repo / "docs" / "design" / "781-team" / "loop"
+        loop.symlink_to(Path("..") / ".." / "..", target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, loop / "docs" / "design" / "781-team" / "v4")
+
     def test_a_round_linked_to_another_round_of_the_same_repository_is_refused(self):
         repo, folder = self.repo()
         alias = repo / "docs" / "design" / "782-x"

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -263,8 +264,9 @@ def check_shoot_folder(repo: Path, folder: Path) -> Path:
     (`unsafe_shot_targets`). `folder` is taken as given, never resolved first, so a link in it is seen."""
     repo = repo.resolve()
     lexical = Path(os.path.abspath(str(folder)))
-    # The repository as this path spells it: links above it (macOS /tmp → /private/tmp) are not the round's business.
-    given = next((anc for anc in (lexical, *lexical.parents) if anc.resolve() == repo), None)
+    # The repository as this path spells it, outermost first: links above it (macOS /tmp → /private/tmp) are not the
+    # round's business, while a link inside that loops back to the root (`docs/design/x -> ../..`) stays in `parts`.
+    given = next((anc for anc in (*reversed(lexical.parents), lexical) if anc.resolve() == repo), None)
     parts = lexical.relative_to(given).parts if given is not None else None
     real = folder.resolve()
     if parts is None or any(given.joinpath(*parts[:i]).is_symlink() for i in range(1, len(parts) + 1)) \
@@ -380,8 +382,6 @@ def vendored_tool(root: Path) -> Tuple[Path, Path]:
 
 def _tracked_node_modules(repo: Path) -> bool:
     """Whether the repository commits anything under node_modules: such a Playwright is the repository's own code."""
-    import subprocess
-
     try:
         listed = subprocess.run(["git", "ls-files", "-z", "--", "node_modules"], cwd=str(repo), capture_output=True,
                                 check=True).stdout

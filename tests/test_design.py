@@ -78,6 +78,15 @@ class DesignTestCase(ScriptTestCase):
         git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "round", "--allow-empty")
         return repo, folder
 
+    def track_upstream(self, repo):
+        """A bare `origin` holding the current commit, tracked as the branch's upstream (`checkout -B <head>
+        origin/<head>` in the skill)."""
+        remote = self.tmp / "origin.git"
+        git(self.tmp, "init", "-q", "--bare", str(remote))
+        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "push", "-q", "-u", "origin", "HEAD:refs/heads/design/781-team")
+        git(repo, "branch", "-q", "--set-upstream-to=origin/design/781-team")
+
     def design_cli(self, fx, *argv, cwd=None):
         """(exit code, parsed stdout or None, stderr) of `scripts/design` as the fixture's job, in `cwd`."""
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -291,8 +300,47 @@ class GuardTest(DesignTestCase):
         porcelain = "M  a/design.json\0R  new.txt\0old.txt\0?? b c.png\0"
         self.assertEqual(design.changed_paths(porcelain), ["a/design.json", "new.txt", "old.txt", "b c.png"])
 
+    def test_a_worktree_side_rename_names_both_sides_too(self):
+        porcelain = " R new.txt\0old.txt\0 M a/design.json\0"
+        self.assertEqual(design.changed_paths(porcelain), ["new.txt", "old.txt", "a/design.json"])
+
+    def test_a_shot_name_with_a_trailing_newline_is_not_owned(self):
+        repo, folder = self.repo()
+        rel = "docs/design/781-team/v4"
+        self.assertEqual(design.stray_paths(repo, folder, [f"{rel}/mac-01-f1-light.png\n",
+                                                           f"{rel}/screens.json\n"]),
+                         [f"{rel}/mac-01-f1-light.png\n", f"{rel}/screens.json\n"])
+
+    def test_a_commit_made_before_the_guard_is_checked_too(self):
+        repo, folder = self.repo()
+        self.track_upstream(repo)
+        self.serve_job()
+        fx = fixture("design-revisions.get")
+        (folder / "screens.json").write_text("[]\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "round shots")
+        code, out, err = self.design_cli(fx, "guard", cwd=repo)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out["changed"], ["docs/design/781-team/v4/screens.json"])
+        (repo / ".github").mkdir()
+        (repo / ".github" / "deploy.yml").write_text("on: push\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "sneak")
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        code, out, err = self.design_cli(fx, "guard", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertEqual(out["stray"], [".github/deploy.yml"])
+
+    def test_a_branch_without_an_upstream_fails_closed(self):
+        repo, _ = self.repo()
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "guard", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("upstream", err)
+
     def test_the_guard_refuses_a_change_outside_the_round(self):
         repo, folder = self.repo()
+        self.track_upstream(repo)
         self.serve_job()
         fx = fixture("design-revisions.get")
         (folder / "screens.json").write_text("[]\n", encoding="utf-8")
@@ -321,6 +369,7 @@ class PullTest(unittest.TestCase):
 
     def test_forks_long_lived_branches_ambiguity_and_text_never_choose(self):
         cases = [
+            [self.pull(5, "design/781-team\n", SHA)],
             [self.pull(5, "design/781-team", SHA, repo="evil/shop")],
             [self.pull(5, "dev", SHA)],
             [self.pull(5, "design/781-a", "b" * 40), self.pull(6, "design/781-b", "c" * 40)],
@@ -334,6 +383,71 @@ class PullTest(unittest.TestCase):
         for pulls in cases:
             with self.subTest(pulls=[p["head"]["ref"] for p in pulls]):
                 self.assertIsNone(design.design_pull_of(pulls, 781, self.REPO, SHA))
+
+
+class ShootFolderTest(DesignTestCase):
+    """`shoot` rewrites screens.json and every shot in place: a checked-in link must never aim that write outside
+    the round (#1266)."""
+
+    def test_a_plain_round_may_be_shot(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").write_text("[]\n", encoding="utf-8")
+        (folder / "mac-01-f1-light.png").write_bytes(b"png")
+        (folder / "notes.md").symlink_to(self.tmp / "elsewhere.md")  # not a name shoot writes: left alone
+        self.assertEqual(design.check_shoot_folder(repo, folder), folder.resolve())
+
+    def test_a_link_under_a_name_shoot_writes_is_refused(self):
+        victim = self.tmp / "victim.txt"
+        victim.write_text("keep\n", encoding="utf-8")
+        for name in ("screens.json", "mac-01-f1-light.png", "phone-02-f2-dark.png", "design.json"):
+            with self.subTest(name=name):
+                repo, folder = self.repo()
+                target = folder / name
+                if target.exists():
+                    target.unlink()
+                target.symlink_to(victim)
+                with self.assertRaises(console.ConsoleError) as caught:
+                    design.check_shoot_folder(repo, folder)
+                self.assertIn(name, str(caught.exception))
+                shutil.rmtree(repo)
+                if (self.tmp / "origin.git").exists():
+                    shutil.rmtree(self.tmp / "origin.git")
+        self.assertEqual(victim.read_text(encoding="utf-8"), "keep\n")
+
+    def test_a_dangling_link_or_a_folder_under_a_shot_name_is_refused(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").symlink_to(self.tmp / "nowhere" / "x.json")
+        (folder / "mac-01-f1-dark.png").mkdir()
+        self.assertEqual(design.unsafe_shot_targets(folder), ["mac-01-f1-dark.png", "screens.json"])
+
+    def test_a_hard_link_is_refused(self):
+        repo, folder = self.repo()
+        outside = self.tmp / "outside.json"
+        outside.write_text("[]\n", encoding="utf-8")
+        os.link(outside, folder / "screens.json")
+        self.assertEqual(design.unsafe_shot_targets(folder), ["screens.json"])
+
+    def test_a_folder_outside_the_design_tree_or_reached_through_a_link_is_refused(self):
+        repo, folder = self.repo()
+        elsewhere = repo / "src"
+        elsewhere.mkdir()
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, elsewhere)
+        outside = self.tmp / "outside-round"
+        outside.mkdir()
+        link = repo / "docs" / "design" / "781-team" / "v5"
+        link.symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(console.ConsoleError):
+            design.check_shoot_folder(repo, link)
+
+    def test_shoot_refuses_a_linked_round_before_it_looks_for_playwright(self):
+        repo, folder = self.repo()
+        (folder / "screens.json").symlink_to(self.tmp / "victim.json")
+        self.serve_job()
+        code, _, err = self.design_cli(fixture("design-revisions.get"), "shoot", cwd=repo)
+        self.assertEqual(code, 1)
+        self.assertIn("screens.json", err)
+        self.assertNotIn("Playwright", err)
 
 
 class PickTest(DesignTestCase):
@@ -362,7 +476,7 @@ class PickTest(DesignTestCase):
 
     def test_a_variant_is_never_a_path_or_markup(self):
         _, folder = self.repo()
-        for bad in ("../x", "a b", "<b>", "", "x" * 65):
+        for bad in ("../x", "a b", "<b>", "", "x" * 65, "a\n"):
             with self.subTest(bad=bad), self.assertRaises(console.ConsoleError):
                 design.pick(folder, bad)
 

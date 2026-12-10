@@ -555,6 +555,59 @@ def pr_link_refusal(exc: ConsoleError) -> Optional[str]:
     return None
 
 
+# Item links (team-console #1324/#1387, `@shared/contracts` ItemLinksDto): an item's epic (`parent`, one at most) and
+# the items it waits for (`blocked-by`). «До цели» reads only these, never "blocked by #n" in free text.
+ITEM_LINK_KINDS = ("parent", "blocked-by")
+ITEM_BLOCKED_BY_MAX = 20  # the console's ITEM_BLOCKED_BY_MAX; it answers 422 item-link-invalid above it
+# An item reference as the console's routes take it: `TC-12` or `12`. The console resolves the prefix.
+_ITEM_REF = re.compile(r"(?:[A-Za-z][A-Za-z0-9]{0,15}-)?[1-9][0-9]{0,8}\Z")
+
+
+def is_item_ref(value: Any) -> bool:
+    return isinstance(value, str) and bool(_ITEM_REF.match(value))
+
+
+def item_number_of(ref: str) -> int:
+    """The number an item reference names (`TC-12` → 12); the caller checked it with `is_item_ref`."""
+    return int(ref.rsplit("-", 1)[-1])
+
+
+def _links(dto: Any, what: str) -> Dict[str, Any]:
+    links = _object(dto, what)
+    parent, blocked_by = links.get("parent"), links.get("blockedBy")
+    if not (parent is None or is_item_ref(parent)) or not isinstance(blocked_by, list) \
+            or not all(is_item_ref(k) for k in blocked_by):
+        raise ConsoleError(f"{what}: the answer is not an item's links", type="unexpected-answer")
+    return {"parent": parent, "blockedBy": list(blocked_by)}
+
+
+def item_links(ref: str) -> Dict[str, Any]:
+    """`GET …/items/:key/links` → {parent: key|None, blockedBy: [key]}."""
+    dto, _ = request("GET", project_path("items", ref, "links"))
+    return _links(dto, f"links of item {ref}")
+
+
+def change_link(ref: str, kind: str, target: str, add: bool) -> Dict[str, Any]:
+    """`PUT` (add) or `DELETE` (remove) `…/items/:key/links/:kind/:target` → the item's links after the change. A new
+    parent replaces the old one; a change that changes nothing is answered 200 with the links as they are."""
+    if kind not in ITEM_LINK_KINDS or not is_item_ref(ref) or not is_item_ref(target):
+        raise ConsoleError("a link names its kind (parent or blocked-by) and two items (TC-12 or 12)",
+                           type="item-link-invalid")
+    dto, _ = request("PUT" if add else "DELETE", project_path("items", ref, "links", kind, target))
+    return _links(dto, f"links of item {ref}")
+
+
+def link_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused link write means for the job that sent it; None for any other error."""
+    if exc.status == 422 and exc.type == "item-link-invalid":
+        return f"the console refused the link ({exc.field or 'link'}): {exc.detail}"
+    if exc.status == 422 and exc.type == "item-link-cycle":
+        return f"the link would close a loop ({exc.detail}): check both items' links with `backlog links`"
+    if exc.status == 409 and exc.type == "item-closed":
+        return "the item is closed: a closed item's links no longer change"
+    return None
+
+
 # Console-driven orchestration (team-console ADR 0010, `@shared/contracts` orchestration.ts): a run is a chain of
 # `orchestrate` step jobs; a step mints `task` children of itself through `…/jobs/:id/children`.
 TASK_ROLES = ("dev", "dev-light", "dev-heavy")

@@ -2,12 +2,14 @@
 console of test_console, asserting the request it sends and how the console's refusals are explained."""
 try:  # first: no test may read real credentials or run `gh auth token` (tests/_isolation.py)
     from . import _isolation  # noqa: F401
-    from .test_console import problem
+    from .test_console import fixture, problem
     from .test_console_reads import P, ScriptTestCase, backlog, dto, page, sprint, sprints
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
-    from test_console import problem
+    from test_console import fixture, problem
     from test_console_reads import P, ScriptTestCase, backlog, dto, page, sprint, sprints
+import contextlib
+import io
 import os
 import unittest
 from unittest import mock
@@ -483,6 +485,90 @@ class RetiredAndSprintTest(WriteTestCase):
         code, _, err = self.run_cli(backlog, "sprint", "create", "Sprint 07", "2026-12-18")
         self.assertEqual(code, 1)
         self.assertIn("403 owner-only", err)
+
+
+class LinkTest(WriteTestCase):
+    """`backlog link`/`links` replay the console's links fixtures (team-console #1387)."""
+
+    def serve(self, name):
+        fx = fixture(name)
+        self.fake.load_fixture(fx)
+        return fx
+
+    def test_links_reads_the_parent_and_the_blockers(self):
+        self.serve("links.get")
+        code, out, _ = self.run_cli(backlog, "links", "TC-2")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, {"issue": 2, "parent": "TC-1", "blocked_by": ["TC-3"], "url": f"{CONSOLE}/p/tc/t/2"})
+        self.assertEqual([s["method"] for s in self.fake.seen], ["GET"])
+
+    def test_blocked_by_puts_the_link_with_an_idempotency_key(self):
+        self.serve("links.added")
+        code, out, _ = self.run_cli(backlog, "link", "TC-2", "--blocked-by", "TC-3")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.paths(), ["/api/v1/projects/tc/items/TC-2/links/blocked-by/TC-3"])
+        self.assertEqual(out, {"issue": 2, "parent": "TC-1", "blocked_by": ["TC-3"], "url": f"{CONSOLE}/p/tc/t/2",
+                               "change": {"kind": "blocked-by", "target": "TC-3", "action": "added"}})
+        self.assert_writes_are_idempotent()
+
+    def test_unlink_deletes_the_epic_link(self):
+        self.serve("links.removed")
+        code, out, _ = self.run_cli(backlog, "link", "TC-2", "--epic", "TC-1", "--unlink")
+        self.assertEqual(code, 0)
+        self.assertEqual([s["method"] for s in self.fake.seen], ["DELETE"])
+        self.assertEqual((out["parent"], out["blocked_by"], out["change"]),
+                         (None, ["TC-3"], {"kind": "parent", "target": "TC-1", "action": "removed"}))
+        self.assert_writes_are_idempotent()
+
+    def test_numbers_address_the_same_routes(self):
+        self.fake.on("PUT", f"{P}/items/7/links/parent/3", (200, {"parent": "TC-3", "blockedBy": []}, {}))
+        code, out, _ = self.run_cli(backlog, "link", "7", "--epic", "3")
+        self.assertEqual((code, out["issue"], out["parent"]), (0, 7, "TC-3"))
+        self.assertEqual(self.paths(), [f"{P}/items/7/links/parent/3"])
+
+    def test_a_cycle_is_explained_and_never_retried(self):
+        self.serve("links.cycle")
+        code, out, err = self.run_cli(backlog, "link", "TC-3", "--blocked-by", "TC-2")
+        self.assertEqual((code, out, len(self.fake.seen)), (1, None, 1))
+        self.assertIn("#3: the link would close a loop (The target already waits for this item)", err)
+
+    def test_an_invalid_link_and_a_closed_item_are_explained(self):
+        cases = (
+            (problem(422, "item-link-invalid", field="target", detail="An item waits for at most 20 items"),
+             "#7: the console refused the link (target): An item waits for at most 20 items"),
+            (problem(409, "item-closed", detail="The item is closed"),
+             "#7: the item is closed: a closed item's links no longer change"),
+            (problem(404, "item-not-found"), "#7: no such item in the console project"),
+        )
+        for answer, expected in cases:
+            with self.subTest(expected=expected):
+                self.fake.routes = []
+                self.fake.on("PUT", f"{P}/items/7/links/blocked-by/8", answer)
+                code, _, err = self.run_cli(backlog, "link", "7", "--blocked-by", "8")
+                self.assertEqual(code, 1)
+                self.assertIn(expected, err)
+
+    def test_bad_arguments_are_refused_before_any_request(self):
+        for argv in (["7"], ["7", "--epic", "3", "--blocked-by", "4"], ["7", "--epic", "x"],
+                     ["#7", "--epic", "3"], ["7", "--blocked-by", "TC-0"], ["TC-7", "--epic", "7"]):
+            with self.subTest(argv=argv):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    code, _, _ = self.run_cli(backlog, "link", *argv)
+                self.assertNotEqual(code, 0)
+        self.assertEqual(self.fake.seen, [])
+
+    def test_an_answer_that_is_not_links_is_refused(self):
+        self.fake.on("GET", f"{P}/items/7/links", (200, {"parent": "TC-1; rm -rf", "blockedBy": []}, {}))
+        code, out, err = self.run_cli(backlog, "links", "7")
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("is not an item's links", err)
+
+    def test_a_retried_link_write_reuses_its_idempotency_key(self):
+        self.fake.on("PUT", f"{P}/items/7/links/blocked-by/8", problem(503, "unavailable"),
+                     (200, {"parent": None, "blockedBy": ["TC-8"]}, {}))
+        code, _, _ = self.run_cli(backlog, "link", "7", "--blocked-by", "8")
+        keys = [s["headers"]["idempotency-key"] for s in self.fake.seen]
+        self.assertEqual((code, len(keys), len(set(keys))), (0, 2, 1))
 
 
 if __name__ == "__main__":

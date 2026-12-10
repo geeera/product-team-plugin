@@ -136,6 +136,13 @@ still holds (a request never approves scope, never changes a status, never moves
   the issue and adds the `architect-note` label.
 - Label work that cloud runs cannot do: `needs:local` (needs a local machine, e.g. a Mac build or device test),
   `needs:owner` (payment, account, legal or product decision). They leave the dev plan and enter the inbox.
+- Work that waits on someone **outside the team** (a vendor, a third-party API or service, another team's release,
+  a store review): `B move N blocked --reason "<who> must <what>"` and `B label N +blocked:external` — the reason
+  note is the who-and-what comment «До цели» links to; never one without the other. When the wait is over,
+  `B label N -blocked:external` and move it back. Waiting on the owner is `needs:owner`, not this.
+- **Links, not text**: a task of an epic → `B link N --epic E` (the epic carries the `epic` label); an item that
+  waits for another → `B link N --blocked-by M`, and `B link N --blocked-by M --unlink` once M is done or no
+  longer needed. Never write "blocked by #M" in a body or comment: the console reads only the links.
 - `analyst`: success metric and tracking tasks for newly approved features.
 
 ## 4. Stage cut (only when `slot-context` says `is_cut_day`)

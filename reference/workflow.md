@@ -115,7 +115,15 @@ directly from a slot skill — the adapter is what lets another tracker replace 
   P0 = `sev:critical`, P1 = `sev:high`.
 - **Flags**: `complexity:high` (architect note first), `architect-note` (the note is on the issue),
   `needs-design`, `design:awaiting-approval`, `design:approved`, `qa:changes-requested`, `foundation`,
-  `security`, `ux-blocker`, `release-blocker`, `in-production`, `signature-moment`.
+  `security`, `ux-blocker`, `release-blocker`, `in-production`, `signature-moment`, `epic`, `blocked:external`.
+- **Links** (the console's «До цели» reads these, never "blocked by #n" or "part of #n" in text):
+  `backlog link N --epic E` puts a task under its epic (labelled `epic`); `backlog link N --blocked-by M` records
+  that N waits for M (at most 20); `--unlink` removes either. `backlog links N` shows them.
+- **Waiting outside the team**: an item that waits on someone outside the team (a vendor, a third-party API or
+  service, another team's release, a store review) is `status:blocked` + `blocked:external`, with a comment on the
+  item saying **who** it waits for and **what** they must do. The console groups it under «Ждёт внешних» and
+  links the item; it never parses the comment. Waiting on the owner is `needs:owner` instead, waiting on another
+  item is a `--blocked-by` link. Drop `blocked:external` when the wait is over.
 - **Tier** (set by the architect; picks the developer's model): `tier:light`, `tier:standard`, `tier:heavy`;
   `review-failed` and `tier-up` record failed review rounds (see `reference/schedule-and-models.md` → Tiers).
 - **Agent**: `agent:<name>` sends the issue to a project-specific agent in `.claude/agents/<name>.md` (e.g. a

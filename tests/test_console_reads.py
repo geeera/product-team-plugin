@@ -27,6 +27,9 @@ from ptlib import console  # noqa: E402
 FIXTURES = ROOT / "tests" / "contract" / "fixtures" / "tracker"
 TEAM_CONFIG = ROOT / "tests" / "contract" / "fixtures" / "team-config"
 P = "/api/v1/projects/tc"
+# Labels this plugin added that the console's seed (and so labels.list) does not carry yet; empty again once the
+# console lock moves past the console's vendor update of this plugin.
+PENDING_IN_SEED = ("epic", "blocked:external")
 
 
 def load(name):
@@ -233,8 +236,13 @@ class BacklogReadTest(ScriptTestCase):
     def test_init_only_checks_the_labels_and_fails_naming_missing_ones(self):
         self.fake.load_fixtures()
         code, out, _ = self.run_cli(backlog, "init")
+        # The console seeds its labels from this plugin's LABELS, so a label the plugin adds reaches the vendored
+        # fixture only after the console's next vendor update (#59 → `epic`, `blocked:external`).
+        self.assertEqual((code, out["missing"], out["created"]), (1, list(PENDING_IN_SEED), []))
+        labels = fixture_body("labels.list")["labels"] + [{"name": name} for name in PENDING_IN_SEED]
+        self.fake.on("GET", f"{P}/labels", (200, {"labels": labels}, {}))
+        code, out, _ = self.run_cli(backlog, "init")
         self.assertEqual((code, out["missing"], out["created"]), (0, [], []))
-        labels = fixture_body("labels.list")["labels"]
         self.fake.on("GET", f"{P}/labels", (200, {"labels": [l for l in labels if l["name"] != "foundation"]}, {}))
         code, out, err = self.run_cli(backlog, "init")
         self.assertEqual((code, out["missing"]), (1, ["foundation"]))

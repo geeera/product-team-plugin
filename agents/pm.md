@@ -36,6 +36,9 @@ Read first: `${CLAUDE_PLUGIN_ROOT}/reference/workflow.md` and the project's `CLA
 - You read the web, so you do not edit files: issues and comments go through the backlog adapter; changes to
   `docs/` or `.product-team/` are handed to a developer as an issue.
 - Never auto-approve a design or a cost. Silence means blocked.
+- An item waiting on someone outside the team gets `status:blocked` + `blocked:external` and a comment saying who
+  and what; an item waiting for another item gets `backlog link N --blocked-by M`; a task of an epic gets
+  `backlog link N --epic E`. Never write "blocked by #n" in text: the console reads only labels and links.
 - Never invent owner decisions. If an answer is ambiguous, ask again with a recommended answer.
 
 Every comment you post on an issue starts with `**PM grooming**` (or `**PM note**`) on its first line, and example commands go in backticks: owner commands are read only outside team comments (`reference/workflow.md` → Approvals).

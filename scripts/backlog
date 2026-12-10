@@ -33,6 +33,11 @@ refused with the item's console page, where the owner does it.
   backlog queue N first|up|down                  move the item in its lane (pm; the order `backlog next` dispatches in)
   backlog comment N (--body B | --body-file F)   a `note` on the item
   backlog link-pr N PR                           record the PR on the item (`pr-links`)
+  backlog link N (--epic E | --blocked-by B) [--unlink]
+                 link the item to its epic (a new epic replaces the old one) or to an item it waits for (at most
+                 20); --unlink removes that link. N, E and B are keys (TC-12) or numbers. Prints the item's links
+                 after the change; a link that would close a loop, or a change to a closed item, is refused
+  backlog links N                                the item's links: {"parent": key|null, "blocked_by": [key]}
   backlog answers N                              the owner's decisions on the item (approve, reject, go, …): rows
                                                  only the owner writes, so "ignored" is always empty
   backlog vanished [--days 30]                   retired no-op (console rows are append-only): {"vanished": []}
@@ -649,6 +654,45 @@ def cmd_link_pr(args) -> None:
          "linked_at": console.text_of(link, "linkedAt"), "url": console.item_url(args.number)})
 
 
+def item_ref(value: str) -> str:
+    """An item argument of the link verbs: its key (`TC-12`) or its number."""
+    if not console.is_item_ref(value):
+        raise argparse.ArgumentTypeError(f"not an item: {value!r} (TC-12 or 12)")
+    return value
+
+
+def links_entry(ref: str, links: dict) -> dict:
+    number = console.item_number_of(ref)
+    return {"issue": number, "parent": links["parent"], "blocked_by": links["blockedBy"],
+            "url": console.item_url(number)}
+
+
+def cmd_links(args) -> None:
+    try:
+        links = console.item_links(args.item)
+    except console.ConsoleError as exc:
+        fail(exc, console.item_number_of(args.item))
+    out(links_entry(args.item, links))
+
+
+def cmd_link(args) -> None:
+    """Structured links only: «До цели» reads these and never "blocked by #n" in a comment (team-console #1324)."""
+    kind, target = ("parent", args.epic) if args.epic else ("blocked-by", args.blocked_by)
+    number = console.item_number_of(args.item)
+    if console.item_number_of(target) == number:
+        sys.exit(f"#{number}: an item is never linked to itself")
+    try:
+        links = console.change_link(args.item, kind, target, add=not args.unlink)
+    except console.ConsoleError as exc:
+        text = console.link_refusal(exc)
+        if text is None:
+            fail(exc, number)
+        print(f"console: #{number}: {text}", file=sys.stderr)
+        sys.exit(console.EXIT_ERROR)
+    out(dict(links_entry(args.item, links),
+             change={"kind": kind, "target": target, "action": "removed" if args.unlink else "added"}))
+
+
 def cmd_vanished(_args) -> None:
     # Retired: console rows are append-only, so a decision the team acted on cannot disappear. Kept one release
     # for the skills that still call it once per run.
@@ -765,6 +809,11 @@ def main() -> None:
     qu = sub.add_parser("queue"); qu.add_argument("number", type=int); qu.add_argument("move", choices=["first", "up", "down"])
     cm = sub.add_parser("comment"); cm.add_argument("number", type=int); cm.add_argument("--body"); cm.add_argument("--body-file")
     lp = sub.add_parser("link-pr"); lp.add_argument("number", type=int); lp.add_argument("pr", type=int)
+    lk = sub.add_parser("link"); lk.add_argument("item", type=item_ref)
+    target = lk.add_mutually_exclusive_group(required=True)
+    target.add_argument("--epic", type=item_ref); target.add_argument("--blocked-by", type=item_ref)
+    lk.add_argument("--unlink", action="store_true")
+    lks = sub.add_parser("links"); lks.add_argument("item", type=item_ref)
     an = sub.add_parser("answers"); an.add_argument("number", type=int)
     va = sub.add_parser("vanished"); va.add_argument("--days", type=int, default=30)
     rq = sub.add_parser("requests"); rq.add_argument("--milestone"); rq.add_argument("--days", type=int, default=30)
@@ -793,7 +842,8 @@ def main() -> None:
         "requests": cmd_requests, "next": cmd_next, "sprint": cmd_sprint,
         "create": cmd_create, "ask": cmd_ask, "answer": cmd_answer, "decide": cmd_decide, "move": cmd_move,
         "milestone": cmd_milestone, "close": cmd_close, "edit": cmd_edit, "label": cmd_label, "queue": cmd_queue,
-        "comment": cmd_comment, "link-pr": cmd_link_pr, "vanished": cmd_vanished, "request-done": cmd_request_done,
+        "comment": cmd_comment, "link-pr": cmd_link_pr, "link": cmd_link, "links": cmd_links,
+        "vanished": cmd_vanished, "request-done": cmd_request_done,
         "job": cmd_job, "dispatch": cmd_dispatch, "children": cmd_children,
     }
     if args.cmd == "sprint" and args.action == "create":

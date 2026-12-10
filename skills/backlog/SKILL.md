@@ -29,6 +29,9 @@ Conventions (statuses, kinds, severities, flags, milestones) are in
 | Close without doing it | `backlog close 42 --reason "owner rejected at demo"` (not planned) |
 | Comment | `backlog comment 42 --body-file /tmp/c.md` |
 | Record a PR | `backlog link-pr 42 57` |
+| Put a task under its epic / record what it waits for | `backlog link 42 --epic 40`, `backlog link 42 --blocked-by 41` (`--unlink` removes; keys like `TC-41` work too) |
+| An item's links | `backlog links 42` → `{parent, blocked_by}` |
+| Waiting on someone outside the team | `backlog move 42 blocked --reason "<who> must <what>"` + `backlog label 42 +blocked:external` |
 | Owner's commands | `backlog answers 42` → `/approve`, `/reject why`, `/go`, `/no-go why`, `/resume`, `/override why` |
 | Owner requests from the team console | `backlog requests [--milestone current]` → pending sprint / queue requests, `ignored` with reasons |
 | Answer an owner request | `backlog request-done 42 --request-id 123 --result applied\|declined --text "why"` |
@@ -47,6 +50,11 @@ Rules:
 - Writes the owner alone may make are refused with the item's console link: creating or moving an item to
   `approved` (#452), editing an approved item's title or body (`edit-after-approval`, #462: add a `comment`
   note instead). Closing a `proposed` item still works. A secret in a job's text is refused (`body-secret`).
+- Links between items are `link` rows, never text: do not write "blocked by #41" or "part of #40" in a body or
+  comment — the console reads only the links. `link` refuses a loop (`item-link-cycle`), a 21st blocker
+  (`item-link-invalid`) and any change to a closed item (`item-closed`).
+- `blocked:external` always comes with a comment on the item saying who the item waits for and what they must
+  do (`move --reason` writes it); the console shows the item, never parses that comment.
 - Write bodies to a temp file and use `--body-file` for anything longer than a line (no shell-quoting bugs).
 - `create --kind question`, `decide --close`, `move --reason` and `close --reason` each make two writes. If the
   second one fails, the command still exits non-zero but stdout still carries the first write's result with

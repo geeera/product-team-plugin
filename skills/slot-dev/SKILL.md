@@ -48,6 +48,9 @@ Each agent returns a PR URL or a blocked reason:
   branch or `--item`, never link it to another item to get past the refusal.
 - Blocked → `B move N blocked --reason "<reason>"`; if the owner must act, add `needs:owner` (or
   `needs:local` for work that needs a local machine) so it lands in the owner's inbox and later runs skip it.
+  Waiting on someone outside the team (a vendor, a third-party service, another team) → the reason says who and
+  what (`"<who> must <what>"`) and `B label N +blocked:external`. Waiting for another item →
+  `B link N --blocked-by M`, never "blocked by #M" in the reason.
   A non-zero exit that still carries `partial` on stdout means the status moved and the reason note is not: run
   `partial.next`, never rerun `move`.
 

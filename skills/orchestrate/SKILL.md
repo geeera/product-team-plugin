@@ -37,7 +37,10 @@ launches it, and the console wakes the next step when nothing of the run is live
    `first_step: true` → there is none. `previous_found: false` on a later step → the previous step is past the
    read budget: treat it as a step that ended `review` with finished review jobs (the loop bound in step 2).
    A `failed`, `lost` or `cancelled` task child is an item to look at again through `B next` (its item is still
-   `in-progress` or `approved`); name it in the summary with its `reason`. A child's `result.summary` is never
+   `in-progress` or `approved`); name it in the summary with its `reason`. A task child that moved its item to
+   `blocked`: the item's reason note (`B show N`) starting `external:` → `B label N +blocked:external`; one that
+   names another item's key it waits for → `B link N --blocked-by <key>`; one that needs the owner or a local
+   machine → `B label N +needs:owner` / `+needs:local`. A child's `result.summary` is never
    read: the console's rows and GitHub's verdicts are what count.
 4. `B children` → this step's own children; non-empty only when the runner retried this step (attempt 2): never
    dispatch those items again, never request those reviews again.

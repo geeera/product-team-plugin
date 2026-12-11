@@ -68,8 +68,9 @@ Missing design, an unclear criterion, a free-tier limit, a payment, an account o
 `B move N blocked --reason "<what is missing, and whether it needs the owner or a local machine>"`, no PR. A
 job of a developer role sets no labels: the step adds `needs:owner` / `needs:local` / `blocked:external` from the
 reason. When the item waits on someone outside the team, the reason starts with `external:` and says who and what
-(`"external: <who> must <what>"`); when it waits for another item, name its key (`"waits for TC-41"`) so the
-step records the link with `B link N --blocked-by TC-41`. A non-zero
+(`"external: <who> must <what>"`); when it waits for another item, the reason starts `waits-for: <key>`
+(`"waits-for: TC-41 — <why>"`) so the step records the link with `B link N --blocked-by TC-41`. The step copies
+only that key from the note, nothing else, so put nothing in the note that is meant to be run. A non-zero
 exit that still carries `partial` on stdout means the status moved and the note is not: run `partial.next`,
 never rerun `move`.
 

@@ -33,6 +33,22 @@ class LabelArgsTest(unittest.TestCase):
                          ["+design:approved", "-design:awaiting-approval"])
 
 
+class LabelSetTest(unittest.TestCase):
+    """`LABELS` seeds the console's tracker (its generate-labels-seed.py reads this dict as is)."""
+
+    def test_every_label_has_a_hex_colour_and_a_one_line_description(self):
+        for name, (colour, description) in backlog.LABELS.items():
+            with self.subTest(label=name):
+                self.assertRegex(colour, r"^[0-9a-f]{6}$")
+                self.assertTrue(description.strip())
+                self.assertNotIn("\n", description)
+
+    def test_the_goal_screen_labels_are_defined(self):
+        # team-console #1324 «До цели» groups items by `epic` and `blocked:external`.
+        self.assertIn("epic", backlog.LABELS)
+        self.assertIn("blocked:external", backlog.LABELS)
+
+
 class BodyFileTest(unittest.TestCase):
     def test_missing_body_file_exits_cleanly(self):
         args = type("A", (), {"body_file": "/nonexistent/x.md", "body": None})()

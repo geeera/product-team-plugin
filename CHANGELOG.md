@@ -6,6 +6,20 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Feature: «До цели» follow-ups (#59, team-console #1324).**
+  - **Labels:** `epic` (an epic; its tasks link to it) and `blocked:external` (waiting on someone outside the
+    team) join `LABELS`. The console seeds its tracker labels from this file, so a console project gets them after
+    the console's next vendor update of this plugin; until then the owner adds them by hand (`backlog init` names
+    them as missing).
+  - **Link verbs:** `backlog link N --epic E`, `backlog link N --blocked-by M` and `--unlink` write the console's
+    item links (`PUT|DELETE …/items/:key/links/{parent|blocked-by}/:target`, team-console #1387), each with its own
+    `Idempotency-Key`; `backlog links N` reads them. A loop (422 `item-link-cycle`), a bad or 21st link (422
+    `item-link-invalid`) and a closed item (409 `item-closed`) are explained in one line.
+  - **Skills:** the PM and the developer step set `status:blocked` + `blocked:external` with a who-and-what note when
+    an item waits outside the team, and record dependencies and epics as links, never as "blocked by #n" text.
+  - Console lock → `bce88d90` (team-console `dev`): the `links.*` tracker fixtures; `tc-design` re-vendored at that
+    commit (the kit catalogue gained `flag` and the cards' `live` prop).
+
 - **Feature: live designs and owner design revisions (team-console#1172, #780 S7).** The `ui-designer` writes a
   round's design as `docs/design/<N>-<slug>/<round>/design.json` with only the components and token names
   `tc-design.mjs registry` lists, checks it with `design check` before committing and renders the screenshots

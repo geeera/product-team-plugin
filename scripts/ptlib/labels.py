@@ -41,6 +41,8 @@ LABELS = {
     "needs:owner": ("fef2c0", "Needs the owner: a payment, an account, a decision — cloud runs skip it"),
     "in-production": ("b60205", "The defect is live in production: hotfix path"),
     "foundation": ("0b1f33", "Foundation work (architecture, tokens, UI kit, CI) before features"),
+    "epic": ("3e4b9e", "An epic: its tasks link to it (`backlog link N --epic E`)"),
+    "blocked:external": ("f7c6c7", "Waiting on someone outside the team; a comment on the item says who and what"),
     "signature-moment": ("f9a8d4", "One of the product's 1-3 signature moments"),
     "team:run-log": ("ededed", "Team run log (one issue per repository)"),
     "team:paused": ("b60205", "Team runs paused; owner comments /resume to continue"),

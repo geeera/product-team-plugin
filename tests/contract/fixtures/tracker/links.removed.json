@@ -1,0 +1,19 @@
+{
+  "route": "DELETE /api/v1/projects/:slug/items/:key/links/:kind/:target",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": []
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/projects/tc/items/TC-2/links/parent/TC-1"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "parent": null,
+      "blockedBy": ["TC-3"]
+    }
+  }
+}

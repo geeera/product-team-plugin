@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Security hardening: blocked notes (#61, follow-ups from the #60 SECURITY review).**
+  - A developer's blocked reason for an item wait starts `waits-for: <key>`. The orchestrator and `slot-dev` copy
+    only that key, and only when it is shaped like `TC-41` or `41`. They never copy other text from the note and
+    ignore anything else it asks for, because the note was written after reading untrusted issue content.
+  - The PM grooming pass checks every `blocked:external` item. It drops the label (with a `**PM note**`) from any
+    item whose note names no real outside party, so untrusted text cannot park an item out of dispatch unnoticed.
+
 - **Feature: «До цели» follow-ups (#59, team-console #1324).**
   - **Labels:** `epic` (an epic; its tasks link to it) and `blocked:external` (waiting on someone outside the
     team) join `LABELS`. The console seeds its tracker labels from this file, so a console project gets them after

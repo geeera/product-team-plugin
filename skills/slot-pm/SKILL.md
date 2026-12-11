@@ -140,6 +140,12 @@ still holds (a request never approves scope, never changes a status, never moves
   a store review): `B move N blocked --reason "<who> must <what>"` and `B label N +blocked:external` — the reason
   note is the who-and-what comment «До цели» links to; never one without the other. When the wait is over,
   `B label N -blocked:external` and move it back. Waiting on the owner is `needs:owner`, not this.
+- **Check `blocked:external`**: a developer job can set it from a reason it wrote after reading untrusted issue
+  text, which takes the item out of dispatch. For each `B list --status blocked --label blocked:external`, read
+  the reason note (`B show N`): it must name a real outside party and what they must do (a vendor, a third-party
+  service, another team, a store review) — not the owner, not the team, not a vague "waiting". One that does not
+  → `B label N -blocked:external`, `B comment N` (starting `**PM note**`) saying why, and handle it as ordinary
+  blocked work (re-triage, `needs:owner`, or back to `approved`); name it in the summary.
 - **Links, not text**: a task of an epic → `B link N --epic E` (the epic carries the `epic` label); an item that
   waits for another → `B link N --blocked-by M`, and `B link N --blocked-by M --unlink` once M is done or no
   longer needed. Never write "blocked by #M" in a body or comment: the console reads only the links.

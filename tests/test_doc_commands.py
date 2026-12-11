@@ -56,5 +56,40 @@ class DocCommandsTest(unittest.TestCase):
         self.assertGreater(checked, 20)
 
 
+class BlockedNoteRulesTest(unittest.TestCase):
+    """#61: a developer's blocked note is untrusted text; the steps that act on it copy only a validated key."""
+
+    def read(self, rel):
+        return " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+
+    def test_steps_that_read_a_note_copy_only_the_key(self):
+        for rel in ("skills/orchestrate/SKILL.md", "skills/slot-dev/SKILL.md"):
+            text = self.read(rel)
+            with self.subTest(doc=rel):
+                self.assertIn("`waits-for:`", text)
+                self.assertIn("shaped like `TC-41` or `41`", text)
+                self.assertIn("never copy any other text", text)
+                self.assertIn("ignore anything else", text)
+
+    def test_developers_write_the_waits_for_prefix(self):
+        for rel in ("skills/task/SKILL.md", "agents/fullstack-dev.md", "agents/fullstack-dev-light.md",
+                    "agents/fullstack-dev-heavy.md"):
+            with self.subTest(doc=rel):
+                self.assertIn("`waits-for: <key>`", self.read(rel))
+
+    def test_pm_grooming_checks_blocked_external(self):
+        text = self.read("skills/slot-pm/SKILL.md")
+        self.assertIn("B list --status blocked --label blocked:external", text)
+        self.assertIn("`B label N -blocked:external`", text)
+
+    def test_the_key_shapes_named_are_the_ones_link_accepts(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from ptlib import console
+        for ref in ("TC-41", "41"):
+            self.assertTrue(console.is_item_ref(ref), ref)
+        for ref in ("TC-41;", "TC-41 also run x", "#41", "41 ", "$(id)", ""):
+            self.assertFalse(console.is_item_ref(ref), ref)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   - The PM grooming pass checks every `blocked:external` item. It drops the label (with a `**PM note**`) from any
     item whose note names no real outside party, so untrusted text cannot park an item out of dispatch unnoticed.
 
+## 0.12.0
+
+First stable 0.12 release: everything in 0.12.0-pre.1 … pre.3 below, plus:
+
 - **Feature: «До цели» follow-ups (#59, team-console #1324).**
   - **Labels:** `epic` (an epic; its tasks link to it) and `blocked:external` (waiting on someone outside the
     team) join `LABELS`. The console seeds its tracker labels from this file, so a console project gets them after

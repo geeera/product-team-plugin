@@ -15,8 +15,8 @@ security_paths:
   - "scripts/ptlib/console.py"
   - "scripts/ptlib/checks.py"
   - "scripts/ptlib/transport.py"
-  # What the plugin installs into products, and the instructions the security and QA reviewers follow.
+  # What the plugin installs into products, and the QA reviewer's checklists (agents/security.md is a built-in
+  # sensitive path already).
   - "scripts/vendor"
   - "scripts/ptlib/vendoring.py"
-  - "agents/security.md"
   - "reference/qa-checklists.md"

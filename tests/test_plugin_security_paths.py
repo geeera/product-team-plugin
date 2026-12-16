@@ -24,10 +24,12 @@ class PluginSecurityPathsTest(unittest.TestCase):
         for path in ("scripts/pr", "scripts/ptlib/review.py", "scripts/ptlib/provenance.py", "scripts/ptlib/gh.py",
                      "scripts/ptlib/ghapp.py", "scripts/ptlib/project.py", "scripts/ptlib/teamconfig.py",
                      "scripts/ptlib/console.py", "scripts/ptlib/checks.py", "scripts/ptlib/transport.py",
-                     "scripts/vendor", "scripts/ptlib/vendoring.py", "agents/security.md",
-                     "reference/qa-checklists.md"):
+                     "scripts/vendor", "scripts/ptlib/vendoring.py", "reference/qa-checklists.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.check(path), [f"project security path ({path}): {path}"])
+
+    def test_the_security_reviewers_instructions_are_a_built_in_sensitive_path(self):
+        self.assertEqual(self.check("agents/security.md"), ["sensitive path: agents/security.md"])
 
     def test_other_scripts_and_docs_do_not(self):
         self.assertEqual(self.check("scripts/ptlib/demo.py", "scripts/backlog", "reference/workflow.md",

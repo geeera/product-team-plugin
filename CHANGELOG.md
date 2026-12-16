@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.12.1
+
+Security and fixes for the out-of-job review gate (#61, #64, #66, #68, #69). No breaking changes, but `pr security-check` now requires SECURITY in more cases outside a console job: an unrecorded `Closes #N`, a deleted team-app record, or an unreadable timeline.
+
 - **Security: a deleted link record fails the out-of-job gate closed (#69).** Deleting the team app's record and
   then editing its issue out of the PR's text left the records and the text in agreement, so the linked set could
   narrow unseen. `pr security-check` now reads the PR's timeline for deleted comments (GraphQL

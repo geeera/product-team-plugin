@@ -21,8 +21,9 @@
                        console's links; outside one, on a `tracker: github` project, the team app's link records on
                        the PR (#64). Links it cannot read, a console project of another repository, a PR linked to
                        no item, no trusted source outside a job (no team app, a PR the team app opened itself,
-                       `tracker: console`) and a base-branch `security_paths` it cannot read each make the review
-                       required (fails closed)
+                       `tracker: console`), outside a job an issue the head branch or a closing keyword in the
+                       title or body names that no record covers (#66), and a base-branch `security_paths` it
+                       cannot read each make the review required (fails closed)
   pr link-pr N [--item KEY]
                        record PR N on its item in the team console (`pr-links`); the item is the head branch's
                        (`feature/tc-412-…`) unless --item names it, which the PR must name too (`Closes KEY`;
@@ -244,6 +245,18 @@ def unlinked_branch_item(pr: dict, items: List[int]) -> Optional[int]:
     return number if number is not None and number not in items else None
 
 
+def unlinked_text_items(pr: dict, items: List[int]) -> List[int]:
+    """The issues the PR's title or body names after a closing keyword (`Closes #412`, `Fixes #9 and #11`,
+    `Refs #7`) that no trusted record links, each once (#66). The same rule as the head branch: the text is never
+    a link source, it only demands a record. These are exactly the issues `pr link-pr --item N` accepts, so on a
+    PR linked to several issues a deleted record for one the branch does not name cannot narrow the linked set.
+    Keys (`TC-412`) are skipped: on a GitHub-issues project an item is its issue's number, and link-pr refuses them."""
+    head = (pr.get("head") or {}).get("ref") or ""
+    branch = review.item_refs(head, branch_only=True)
+    named = review.item_refs(head, pr.get("title") or "", pr.get("body") or "")
+    return [int(ref) for ref in named if ref.isdigit() and ref not in branch and int(ref) not in items]
+
+
 def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> tuple:
     """(labels of the GitHub issues the team app linked PR #n to, reasons the gate could not tell), outside a job."""
     def failed(why: str) -> tuple:
@@ -283,7 +296,17 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
         if "pull_request" in issue:
             return failed(f"linked #{number} is a pull request, not an issue")
         labels += [label["name"] for label in issue.get("labels") or []]
-    return labels, []
+    unrecorded = []
+    for number in unlinked_text_items(pr, items):
+        try:
+            named_issue = gh.api(f"repos/{repo}/issues/{number}")
+        except gh.GhError as exc:
+            return failed(f"#{number}, which its title or body names, could not be read ({str(exc)[:200]})")
+        # A pull request cannot be linked (link-pr refuses it), so naming one demands no record.
+        if "pull_request" not in named_issue:
+            unrecorded.append(number)
+    return labels, [f"PR #{n} names #{number} in its title or body, which no link record covers "
+                    f"(pr link-pr {n} --item {number}): review required" for number in unrecorded]
 
 
 def base_config(repo: str, n: int) -> tuple:

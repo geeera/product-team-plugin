@@ -161,11 +161,11 @@ class NoTrustedSourceTest(OutOfJobCase):
         self.assert_fails_closed(fake, "may have been changed")
 
     def test_a_record_edited_by_anyone_per_its_history(self):
-        for editor in ({"__typename": "User", "login": OWNER}, {"__typename": "Bot", "login": "acme-team"}):
-            with self.subTest(editor=editor["login"]):
+        # `provenance.fetch` names editors as REST does (`slug[bot]` for an app's bot).
+        for editor in (OWNER, TEAM):
+            with self.subTest(editor=editor):
                 history = {"comments": {"9": {"body": record(9)["body"], "author": TEAM, "edited": True,
-                                              "edited_at": AT, "editors": [provenance._login(editor)],
-                                              "complete": True}}}
+                                              "edited_at": AT, "editors": [editor], "complete": True}}}
                 fake = FakeGitHub(pull(), [record(9, edited_at="2026-12-16T12:00:00Z")], [issue(9)])
                 self.assert_fails_closed(fake, "may have been changed", history=history)
 
@@ -197,6 +197,52 @@ class NoTrustedSourceTest(OutOfJobCase):
                                  identity={"side_effect": pr.gh.GhError("HTTP 401")})
 
 
+class NamedIssuesNeedRecordsTest(OutOfJobCase):
+    """#66: every issue the PR's title or body names after a closing keyword needs a record, like the branch's."""
+
+    def test_a_deleted_record_for_an_issue_the_branch_does_not_name_keeps_the_review_required(self):
+        # Linked to #9 (the branch's) and security-labelled #11; a writer deletes #11's record to narrow the set.
+        fake = FakeGitHub(pull(body="Closes #9, fixes #11"), [record(9)], [issue(9), issue(11, "security")])
+        self.assertEqual(self.run_check(fake), (True, [
+            "PR #57 names #11 in its title or body, which no link record covers (pr link-pr 57 --item 11): review "
+            "required"]))
+
+    def test_with_every_record_in_place_the_labels_decide(self):
+        for labels, expected in (((), (False, [])), (("security",), (True, ["issue labelled security"]))):
+            with self.subTest(labels=labels):
+                fake = FakeGitHub(pull(body="Closes #9, fixes #11"), [record(9), record(11)],
+                                  [issue(9), issue(11, *labels)])
+                self.assertEqual(self.run_check(fake), expected)
+
+    def test_the_title_and_every_keyword_link_pr_accepts_count(self):
+        for title, body in (("Fix the gate (resolves #11)", "Closes #9"), ("Tidy", "Closes #9\n\nRefs #11")):
+            with self.subTest(title=title, body=body):
+                fake = FakeGitHub(pull(title=title, body=body), [record(9)], [issue(9), issue(11)])
+                required, reasons = self.run_check(fake)
+                self.assertTrue(required)
+                self.assertIn("names #11 in its title or body", reasons[0])
+
+    def test_every_unrecorded_issue_is_a_reason(self):
+        fake = FakeGitHub(pull(body="Closes #9, #11 and #12"), [record(9)], [issue(9), issue(11), issue(12)])
+        required, reasons = self.run_check(fake)
+        self.assertEqual([r.split(",")[0] for r in reasons],
+                         ["PR #57 names #11 in its title or body", "PR #57 names #12 in its title or body"])
+
+    def test_a_named_pull_request_or_key_demands_no_record(self):
+        # link-pr refuses both, so no record could exist to be deleted.
+        fake = FakeGitHub(pull(body="Closes #9. Refs #60 and TC-12"), [record(9)],
+                          [issue(9), dict(issue(60), pull_request={})])
+        self.assertEqual(self.run_check(fake), (False, []))
+
+    def test_a_named_issue_it_cannot_read_fails_closed(self):
+        fake = FakeGitHub(pull(body="Closes #9, fixes #11"), [record(9)], [issue(9)])
+        required, reasons = self.run_check(fake)
+        self.assertTrue(required)
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("#11, which its title or body names, could not be read", reasons[0])
+        self.assertTrue(reasons[0].endswith("review required"), reasons[0])
+
+
 class AuthorFieldsTest(OutOfJobCase):
     """What the PR's author writes — title, body, branch, comments in the record's shape — never changes the linked
     items: it neither adds a security issue nor hides one."""
@@ -209,14 +255,18 @@ class AuthorFieldsTest(OutOfJobCase):
         comment(pr.LINK_MARKER.format(item=10) + "x", cid=21),  # a marker that does not end its line
     ]
 
+    UNRECORDED_10 = "PR #57 names #10 in its title or body, which no link record covers (pr link-pr 57 --item 10): " \
+                    "review required"
+
     def test_author_fields_never_widen(self):
-        # #10 carries `security`; only the author's text points at it.
+        # #10 carries `security`; only the author's text points at it. The text adds no link (#10's labels are never
+        # read), it only demands a record for #10 (#66), which keeps the review required until one exists.
         issues = [issue(9), issue(10, "security")]
         trusted = self.run_check(FakeGitHub(pull(), [record(9)], issues))
         author = pull(title="Fixes #10", body="Closes #10")
         forged = self.run_check(FakeGitHub(author, [record(9)] + self.FORGED, issues))
         self.assertEqual(trusted, (False, []))
-        self.assertEqual(forged, trusted)
+        self.assertEqual(forged, (True, [self.UNRECORDED_10]))
 
     def test_author_fields_never_narrow(self):
         # The trusted link is to a security issue; the author's text and forged records name a harmless one.
@@ -225,7 +275,7 @@ class AuthorFieldsTest(OutOfJobCase):
         author = pull(title="Fixes #10", body="Closes #10")
         forged = self.run_check(FakeGitHub(author, [record(9)] + self.FORGED, issues))
         self.assertEqual(trusted, (True, ["issue labelled security"]))
-        self.assertEqual(forged, trusted)
+        self.assertEqual(forged, (True, ["issue labelled security", self.UNRECORDED_10]))
 
     def test_forged_records_alone_are_no_link(self):
         fake = FakeGitHub(pull(head="chore/x", body="Closes #10"), self.FORGED, [issue(10)])

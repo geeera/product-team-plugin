@@ -1,0 +1,22 @@
+# The plugin's own repository. Only the review gate reads this file here: `pr security-check` takes these globs from
+# the PR's base branch, on top of the built-in rules (a change to this file itself already needs SECURITY).
+# Everything else keeps its default (tracker: github; QA and REVIEW on every PR).
+
+# The gate and the identities it trusts: a change here is a change to who may merge what (#66).
+security_paths:
+  - "scripts/pr"
+  - "scripts/ptlib/review.py"
+  - "scripts/ptlib/project.py"
+  - "scripts/ptlib/teamconfig.py"
+  - "scripts/ptlib/provenance.py"
+  - "scripts/ptlib/gh.py"
+  - "scripts/ptlib/ghapp.py"
+  # The in-job link source and job token, the CI verdict the merge reads, and the HTTP layer carrying the tokens.
+  - "scripts/ptlib/console.py"
+  - "scripts/ptlib/checks.py"
+  - "scripts/ptlib/transport.py"
+  # What the plugin installs into products, and the QA reviewer's checklists (agents/security.md is a built-in
+  # sensitive path already).
+  - "scripts/vendor"
+  - "scripts/ptlib/vendoring.py"
+  - "reference/qa-checklists.md"

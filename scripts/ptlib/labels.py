@@ -31,6 +31,8 @@ LABELS = {
     "needs-design": ("bfdadc", "Needs an approved design before development"),
     "design:awaiting-approval": ("fef2c0", "Design link sent to the owner"),
     "design:approved": ("0e8a16", "Owner approved the design"),
+    # Stays a literal, not review.SECURITY_LABEL: team-console's label-seed generator reads this dict as is (#77).
+    # tests/test_tiers.py pins it to the constant.
     "security": ("b60205", "Security-relevant"),
     "ux-blocker": ("b60205", "Core flow cannot be completed / data loss / a11y blocker"),
     "release-blocker": ("000000", "Release is no-go while open"),

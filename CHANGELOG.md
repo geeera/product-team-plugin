@@ -6,6 +6,8 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Fix: security work stays off Fable whatever the label's case (#77).** The tiering guard now matches the
+  `security` label case-insensitively (`Security` counts), as the gate's label-history check does.
 - **Security-check follow-ups from #69 (#72).**
   - Without GraphQL (cloud sessions) the out-of-job gate no longer requires SECURITY on every PR: it reads the PR's
     REST events, which list deleted comments without their author, and fails closed only when there is one (or when

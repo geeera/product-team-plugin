@@ -6,6 +6,14 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Security-check follow-ups from #69 (#72).**
+  - Without GraphQL (cloud sessions) the out-of-job gate no longer requires SECURITY on every PR: it reads the PR's
+    REST events, which list deleted comments without their author, and fails closed only when there is one (or when
+    neither GraphQL nor REST can be read).
+  - Taking the `security` label off a linked issue no longer narrows the gate: a linked issue whose label history
+    shows `security` removed keeps SECURITY required, and a history it cannot read fails closed.
+  - Docs: a renamed head branch cannot narrow the linked set without deleting a record (tested); the team app's key
+    is trusted (an author deleting its own comment may leave no trace); a deletion keeps SECURITY required for good.
 - **Security: a deleted link record fails the out-of-job gate closed (#69).** Deleting the team app's record and
   then editing its issue out of the PR's text left the records and the text in agreement, so the linked set could
   narrow unseen. `pr security-check` now reads the PR's timeline for deleted comments (GraphQL

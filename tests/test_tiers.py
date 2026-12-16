@@ -32,6 +32,12 @@ class TierTest(unittest.TestCase):
         self.assertEqual(eff(["tier:light"], burn=True), "standard")
         self.assertEqual(eff(["tier:light"], hotfix=True), "standard")
 
+    def test_the_security_label_is_the_gates(self):
+        # One name for the label (#75): the gate, tiering and the repository's label set must not drift apart.
+        from ptlib import labels, review
+        self.assertEqual(tiers.SECURITY_LABEL, review.SECURITY_LABEL)
+        self.assertIn(review.SECURITY_LABEL, labels.LABELS)
+
     def test_security_work_never_runs_on_fable(self):
         self.assertEqual(eff(["tier:heavy", "security"]), "standard")
         self.assertEqual(eff(["tier:standard", "tier-up", "security"]), "standard")

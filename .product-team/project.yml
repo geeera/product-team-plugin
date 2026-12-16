@@ -1,0 +1,13 @@
+# The plugin's own repository. Only the review gate reads this file here: `pr security-check` takes these globs from
+# the PR's base branch, on top of the built-in rules (a change to this file itself already needs SECURITY).
+# Everything else keeps its default (tracker: github; QA and REVIEW on every PR).
+
+# The gate and the identities it trusts: a change here is a change to who may merge what (#66).
+security_paths:
+  - "scripts/pr"
+  - "scripts/ptlib/review.py"
+  - "scripts/ptlib/project.py"
+  - "scripts/ptlib/teamconfig.py"
+  - "scripts/ptlib/provenance.py"
+  - "scripts/ptlib/gh.py"
+  - "scripts/ptlib/ghapp.py"

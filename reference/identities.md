@@ -261,7 +261,7 @@ It does not:
 | `security-check`: `PR #N's head branch names #M, which no link record covers` | outside a job: a record for the branch's issue is missing (never linked, or deleted and replaced): `pr link-pr N`, or run the SECURITY review |
 | `security-check`: `PR #N names #M in its title or body, which no link record covers` | outside a job (#66): the PR says `Closes #M` (or Fixes/Resolves/Refs) but the team app has no record for #M (never linked, or deleted): `pr link-pr N --item M`, take #M out of the PR's text, or run the SECURITY review |
 | `security-check`: `… a comment of the team app on it was deleted …`, `N comment(s) on it were deleted and only GraphQL …` or `its deleted comments could not be read …` | outside a job (#69, #72): a team-app comment on the PR was deleted (it may have been a link record). Without GraphQL (cloud sessions) REST lists deletions without their author, so any deleted comment counts; a PR with none passes. Neither readable: the history is unknown. Re-linking does not clear it: run the SECURITY review |
-| `security-check`: `linked issue #M was labelled security until the label was removed` or `… label history could not be read` | outside a job (#72): taking `security` off a linked issue would narrow the gate as deleting a record would, so it keeps SECURITY required; putting the label back changes nothing (the removal stays in the history): run the SECURITY review |
+| `security-check`: `linked issue #M had the security label, which it no longer carries …` or `… label history could not be read` | outside a job (#72): taking `security` off a linked issue, or renaming or deleting the label in the repo, would narrow the gate as deleting a record would, so it keeps SECURITY required (the history matches the name in any case): put the label back on the issue, or run the SECURITY review |
 | `security-check`: `PR #N is linked to no item (pr link-pr N records the link)` | outside a job: run `pr link-pr N` with the team app (the issue the head branch or `--item NUMBER` names; the PR must name it too), or run the SECURITY review |
 | `security-check`: `PR #N is linked to no item in the console` | the gate failed closed: link the PR to its item (`pr link-pr N`) or run the SECURITY review |
 | `security-check`: `PR #N is in …, but the console project's repository is …` | `TC_PROJECT` names another project than this repository's: fix the job environment; until then SECURITY is required |
@@ -272,4 +272,7 @@ Known limits of the out-of-job links (#72): the gate trusts the team app's key. 
 records, and GitHub may not record an author deleting its own comment, so it could remove a record without a trace;
 that is outside what the gate defends (#69's threat model is a writer without the key). A deleted team-app comment
 anywhere in a PR's history keeps SECURITY required for that PR for good, by design: if that turns out noisy, count the
-`was deleted` reasons before relaxing it.
+`was deleted` reasons before relaxing it. Without GraphQL the gate relies on REST's `comment_deleted` issue event,
+which GitHub returns but does not list among its documented event types: recheck it if GitHub changes the events
+API. The label rule reads the names labels had when they were applied (`labeled`/`unlabeled` events keep them), so a
+label renamed or deleted in the repo still counts; an issue that never carried `security` has nothing to lose.

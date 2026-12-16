@@ -77,7 +77,8 @@ review:
   demand records, never add a link. A deleted comment of the team app on the PR (or one whose author GitHub does
   not name) fails closed as well (#69): deleting a record and editing its issue out of the text would otherwise
   narrow the set unseen. Without GraphQL the REST events stand in and any deleted comment fails closed (#72); a
-  history neither can read fails closed, and so does a linked issue whose `security` label was removed (#72). Links it cannot read
+  history neither can read fails closed, and so does a linked issue whose history shows a
+  `security` label it no longer carries: removed, renamed or deleted (#72). Links it cannot read
   in full (a refusal, a page it cannot follow), a console project whose repository is not the PR's, a PR linked to
   no item, and outside a job no trusted source (no team app, a PR the team app opened itself, `tracker: console`,
   a base branch it cannot read) each make SECURITY required with the reason, never skipped. `pr link-pr --item KEY` and `backlog link-pr N PR` refuse an item the PR does

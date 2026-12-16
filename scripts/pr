@@ -253,8 +253,8 @@ def deleted_record_reason(repo: str, n: int, recorder: str) -> str:
             return (f"its deleted comments could not be read, so a removed link record cannot be ruled out "
                     f"(GraphQL: {str(exc)[:150]}; REST: {str(rest_exc)[:150]})")
         if deletions:
-            return (f"{deletions} comment(s) on it were deleted and only GraphQL, unavailable here, says whose "
-                    f"({str(exc)[:150]}), so a removed link record cannot be ruled out")
+            return (f"{deletions} comment(s) on it were deleted and only GraphQL, which could not be read "
+                    f"({str(exc)[:150]}), says whose, so a removed link record cannot be ruled out")
         return ""
     if any(author is None or _same_login(author, recorder) for author in authors):
         return "a comment of the team app on it was deleted, which may have removed a link record"
@@ -325,11 +325,13 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
         current = [label["name"] for label in issue.get("labels") or []]
         labels += current
         if review.SECURITY_LABEL not in current:
-            # A writer can take the label off a linked issue instead of touching a record (#72).
+            # A writer can take the label off a linked issue, or rename or delete it in the repo, instead of
+            # touching a record (#72): any trace of it in the history that the issue no longer carries fails closed.
             try:
-                if provenance.label_removed(provenance.issue_events(repo, number), review.SECURITY_LABEL):
-                    removed.append(f"linked issue #{number} was labelled {review.SECURITY_LABEL} until the label "
-                                   "was removed: review required")
+                history = provenance.labels_in_history(provenance.issue_events(repo, number))
+                if any(review.is_security_label(name) for name in history):
+                    removed.append(f"linked issue #{number} had the {review.SECURITY_LABEL} label, which it no "
+                                   "longer carries (removed, renamed or deleted): review required")
             except gh.GhError as exc:
                 return failed(f"linked issue #{number}'s label history could not be read ({str(exc)[:200]})")
     unrecorded = []

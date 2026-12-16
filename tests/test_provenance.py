@@ -206,12 +206,10 @@ class IssueEventsTest(unittest.TestCase):
         self.assertEqual(provenance.comment_deletions(events), 2)
         self.assertEqual(provenance.comment_deletions([]), 0)
 
-    def test_a_removed_label_is_found_by_its_exact_name(self):
+    def test_labels_in_the_history_keep_the_name_they_had_then(self):
         events = [{"event": "labeled", "label": {"name": "security"}}, {"event": "unlabeled", "label": {"name": "x"}},
-                  {"event": "unlabeled"}]
-        self.assertFalse(provenance.label_removed(events, "security"))
-        self.assertTrue(provenance.label_removed(events + [{"event": "unlabeled", "label": {"name": "security"}}],
-                                                 "security"))
+                  {"event": "comment_deleted"}, {"event": "unlabeled"}]
+        self.assertEqual(provenance.labels_in_history(events), ["security", "x", ""])
 
 
 class OwnerCommandTest(unittest.TestCase):

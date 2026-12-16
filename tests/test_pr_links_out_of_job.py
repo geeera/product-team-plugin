@@ -82,6 +82,10 @@ def unlabeled(name):
     return {"event": "unlabeled", "label": {"name": name}}
 
 
+def labeled(name):
+    return {"event": "labeled", "label": {"name": name}}
+
+
 DELETED = {"event": "comment_deleted", "id": 1}
 
 
@@ -319,7 +323,7 @@ class DeletedRecordsTest(OutOfJobCase):
                 required, reasons = self.run_check(fake, deletions={"side_effect": exc})
                 self.assertTrue(required)
                 self.assertEqual(len(reasons), 1, reasons)
-                self.assertIn("1 comment(s) on it were deleted and only GraphQL", reasons[0])
+                self.assertIn("1 comment(s) on it were deleted and only GraphQL, which could not be read", reasons[0])
                 self.assertTrue(reasons[0].endswith("review required"), reasons[0])
 
     def test_a_history_neither_graphql_nor_rest_can_read_fails_closed(self):
@@ -357,15 +361,31 @@ class DeletedRecordsTest(OutOfJobCase):
 
 
 class SecurityLabelHistoryTest(OutOfJobCase):
-    """#72: taking `security` off a linked issue narrows the gate as deleting a record would, so it fails closed."""
+    """#72: taking `security` off a linked issue, or renaming or deleting the label in the repo, narrows the gate as
+    deleting a record would, so any trace of it the issue no longer carries fails closed."""
+
+    HAD_IT = "linked issue #9 had the security label, which it no longer carries (removed, renamed or deleted): " \
+             "review required"
 
     def test_a_removed_security_label_keeps_the_review_required(self):
         fake = FakeGitHub(pull(), [record(9)], [issue(9, "type:chore")], events={9: [unlabeled("security")]})
-        self.assertEqual(self.run_check(fake), (True, [
-            "linked issue #9 was labelled security until the label was removed: review required"]))
+        self.assertEqual(self.run_check(fake), (True, [self.HAD_IT]))
 
-    def test_other_removed_labels_change_nothing(self):
-        fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: [unlabeled("needs:owner")]})
+    def test_a_label_renamed_in_the_repo_keeps_the_review_required(self):
+        # A rename writes no event: the issue's `labeled` event still names `security`, the issue now carries `sec`.
+        fake = FakeGitHub(pull(), [record(9)], [issue(9, "sec")], events={9: [labeled("security")]})
+        self.assertEqual(self.run_check(fake), (True, [self.HAD_IT]))
+
+    def test_a_label_renamed_to_another_case_keeps_the_review_required(self):
+        # `Security` is not the label the gate requires (console contract), but the history still shows `security`.
+        renamed = FakeGitHub(pull(), [record(9)], [issue(9, "Security")], events={9: [labeled("security")]})
+        self.assertEqual(self.run_check(renamed), (True, [self.HAD_IT]))
+        removed = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: [labeled("SECURITY")]})
+        self.assertEqual(self.run_check(removed), (True, [self.HAD_IT]))
+
+    def test_other_labels_in_the_history_change_nothing(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: [labeled("needs:owner"),
+                                                                       unlabeled("needs:owner")]})
         self.assertEqual(self.run_check(fake), (False, []))
 
     def test_a_label_still_on_the_issue_needs_no_history(self):

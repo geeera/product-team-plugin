@@ -178,10 +178,11 @@ def comment_deletions(events: Iterable[dict]) -> int:
     return sum(1 for event in events if event.get("event") == "comment_deleted")
 
 
-def label_removed(events: Iterable[dict], label: str) -> bool:
-    """Whether `issue_events` shows `label` taken off the issue at some point (#72)."""
-    return any(event.get("event") == "unlabeled" and ((event.get("label") or {}).get("name") == label)
-               for event in events)
+def labels_in_history(events: Iterable[dict]) -> List[str]:
+    """The name of every label `issue_events` shows added to or taken off the issue, as it was named then (#72).
+    Events keep the name a label had at the time, so a label renamed or deleted since still shows up here."""
+    return [(event.get("label") or {}).get("name") or "" for event in events
+            if event.get("event") in ("labeled", "unlabeled")]
 
 
 def rest_unedited(item: dict) -> bool:

@@ -130,6 +130,43 @@ def _fetch(repo: str, number: int, with_full_id: bool) -> dict:
     return {"issue": issue_record, "comments": comments}
 
 
+_DELETIONS = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(first: 100, after: $after, itemTypes: [COMMENT_DELETED_EVENT]) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ... on CommentDeletedEvent { deletedCommentAuthor %(actor)s } }
+      }
+    }
+  }
+}
+""" % {"actor": _ACTOR}
+
+
+def deleted_comment_authors(repo: str, number: int) -> List[Optional[str]]:
+    """The author of every comment ever deleted from pull request `number` (REST-form login, `slug[bot]` for an app's
+    bot; None when GitHub does not say), oldest first. REST has no record of a deleted comment, so this is GraphQL
+    only: it raises gh.GhError (gh.GraphqlUnavailable included) when the timeline cannot be read in full, and the
+    caller decides how to fail closed."""
+    owner, _, name = repo.partition("/")
+    authors: List[Optional[str]] = []
+    after: Optional[str] = None
+    while True:
+        data = gh.graphql(_DELETIONS, {"owner": owner, "name": name, "number": number, "after": after})
+        pull = ((data or {}).get("repository") or {}).get("pullRequest")
+        if not pull:
+            raise gh.GhError(f"GitHub returned no pull request #{number}")
+        page = pull.get("timelineItems") or {}
+        authors += [_login(node.get("deletedCommentAuthor")) for node in page.get("nodes") or []]
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return authors
+        after = info.get("endCursor")
+        if not after:
+            raise gh.GhError(f"pull request #{number}: the timeline has a next page but no cursor")
+
+
 def rest_unedited(item: dict) -> bool:
     """True only when REST timestamps prove a comment was never edited: `updated_at` is exactly `created_at`.
 

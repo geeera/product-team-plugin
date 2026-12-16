@@ -71,11 +71,14 @@ class FakeGitHub:
 
 class OutOfJobCase(unittest.TestCase):
     def run_check(self, fake, base=GITHUB_BASE, files=("docs/a.md",), app=True, in_job=False, items=None,
-                  identity=None, history=REST_ONLY):
-        """`pr security-check` as the CLI computes it: (required, reasons)."""
+                  identity=None, history=REST_ONLY, deletions=None):
+        """`pr security-check` as the CLI computes it: (required, reasons). `deletions`: the authors of the PR's
+        deleted comments as `provenance.deleted_comment_authors` returns them (none by default)."""
         identity = identity or {"return_value": {"login": TEAM}}
+        deletions = deletions or {"return_value": []}
         with mock.patch.object(pr.gh, "api", side_effect=fake.api), \
                 mock.patch.object(provenance, "fetch", return_value=history), \
+                mock.patch.object(provenance, "deleted_comment_authors", **deletions), \
                 mock.patch.object(pr.gh, "api_list", side_effect=fake.api_list), \
                 mock.patch.object(pr.gh, "app_mode", return_value=app), \
                 mock.patch.object(pr.gh, "app_identity", **identity), \
@@ -247,6 +250,47 @@ class NamedIssuesNeedRecordsTest(OutOfJobCase):
         self.assertEqual(len(reasons), 1, reasons)
         self.assertIn("#11, which its title or body names, could not be read", reasons[0])
         self.assertTrue(reasons[0].endswith("review required"), reasons[0])
+
+
+class DeletedRecordsTest(OutOfJobCase):
+    """#69: deleting a record and editing its issue out of the PR's text leaves nothing to compare, so a deleted
+    comment by the team app (or by an author GitHub does not name) fails closed, as does an unreadable timeline."""
+
+    ISSUES = [issue(9), issue(11, "security")]
+
+    def test_the_repro_fails_closed(self):
+        before = self.run_check(FakeGitHub(pull(body="Closes #9, fixes #11"), [record(9), record(11)], self.ISSUES))
+        self.assertEqual(before, (True, ["issue labelled security"]))
+        # Record 11 deleted, `fixes #11` edited out of the body: the text and the records agree again.
+        after = FakeGitHub(pull(body="Closes #9"), [record(9)], self.ISSUES)
+        required, reasons = self.run_check(after, deletions={"return_value": [TEAM]})
+        self.assertTrue(required)
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("a comment of the team app on it was deleted", reasons[0])
+        self.assertTrue(reasons[0].endswith("review required"), reasons[0])
+
+    def test_a_deleted_comment_whose_author_github_does_not_name_fails_closed(self):
+        required, reasons = self.run_check(FakeGitHub(pull(), [record(9)], self.ISSUES), deletions={"return_value": [None]})
+        self.assertTrue(required)
+        self.assertIn("a comment of the team app on it was deleted", reasons[0])
+
+    def test_the_bot_login_is_matched_case_insensitively(self):
+        required, _ = self.run_check(FakeGitHub(pull(), [record(9)], self.ISSUES),
+                                     deletions={"return_value": [TEAM.upper()]})
+        self.assertTrue(required)
+
+    def test_someone_elses_deleted_comment_changes_nothing(self):
+        fake = FakeGitHub(pull(), [record(9)], self.ISSUES)
+        self.assertEqual(self.run_check(fake, deletions={"return_value": [OWNER, "other-app[bot]"]}), (False, []))
+
+    def test_an_unreadable_timeline_fails_closed(self):
+        for exc in (pr.gh.GraphqlUnavailable("GraphQL is unavailable in this session"), pr.gh.GhError("HTTP 502")):
+            with self.subTest(exc=type(exc).__name__):
+                required, reasons = self.run_check(FakeGitHub(pull(), [record(9)], self.ISSUES),
+                                                   deletions={"side_effect": exc})
+                self.assertTrue(required)
+                self.assertEqual(len(reasons), 1, reasons)
+                self.assertIn("its deleted comments could not be read", reasons[0])
 
 
 class AuthorFieldsTest(OutOfJobCase):

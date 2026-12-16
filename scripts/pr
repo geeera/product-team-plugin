@@ -22,7 +22,7 @@
                        the PR (#64). Links it cannot read, a console project of another repository, a PR linked to
                        no item, no trusted source outside a job (no team app, a PR the team app opened itself,
                        `tracker: console`), outside a job an issue the head branch or a closing keyword in the
-                       title or body names that no record covers (#66), and a base-branch `security_paths` it
+                       title or body names that no record covers (#66) or a deleted team-app comment (#69), and a base-branch `security_paths` it
                        cannot read each make the review required (fails closed)
   pr link-pr N [--item KEY]
                        record PR N on its item in the team console (`pr-links`); the item is the head branch's
@@ -237,6 +237,20 @@ def recorded_items(comments: list, recorder: str, history: Optional[dict]) -> tu
     return items, [f"a comment of the team app on it may have been changed ({r['reason'][:200]})" for r in rejected]
 
 
+def deleted_record_reason(repo: str, n: int, recorder: str) -> str:
+    """Why the records on PR #n may have lost a link, or '' (#69). Anyone with write access can delete a record and
+    then edit its issue out of the PR's text, so no record or text check would see the link go: a deleted comment by
+    the recorder, or one GitHub does not name an author for, makes the gate fail closed, and so does a timeline it
+    cannot read in full (no GraphQL included). Re-linking does not undo a deletion: the SECURITY review is the way on."""
+    try:
+        authors = provenance.deleted_comment_authors(repo, n)
+    except gh.GhError as exc:
+        return f"its deleted comments could not be read, so a removed link record cannot be ruled out ({str(exc)[:200]})"
+    if any(author is None or _same_login(author, recorder) for author in authors):
+        return "a comment of the team app on it was deleted, which may have removed a link record"
+    return ""
+
+
 def unlinked_branch_item(pr: dict, items: List[int]) -> Optional[int]:
     """The issue the head branch names (`fix/412-…`) when no trusted record links it. The branch is never a link
     source: it only makes a missing or replaced record a reason to require the review."""
@@ -281,6 +295,9 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
     items, untrusted = recorded_items(comments, recorder, provenance.fetch(repo, n))
     if untrusted:
         return failed(untrusted[0])
+    deleted = deleted_record_reason(repo, n, recorder)
+    if deleted:
+        return failed(deleted)
     named = unlinked_branch_item(pr, items)
     if named is not None:
         return [], [f"PR #{n}'s head branch names #{named}, which no link record covers (pr link-pr {n}): review "

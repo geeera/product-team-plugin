@@ -157,6 +157,42 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(call.call_count, 1)
 
 
+def deletions_page(actors, has_next=False, cursor=None):
+    return {"repository": {"pullRequest": {"timelineItems": {
+        "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
+        "nodes": [{"deletedCommentAuthor": a} for a in actors]}}}}
+
+
+class DeletedCommentAuthorsTest(unittest.TestCase):
+    """#69: who wrote the comments deleted from a pull request, read from its timeline."""
+
+    def test_bot_authors_get_the_rest_login_and_an_unnamed_author_is_none(self):
+        page = deletions_page([{"__typename": "Bot", "login": "acme-team"}, {"__typename": "User", "login": OWNER},
+                               None])
+        with mock.patch.object(gh, "graphql", return_value=page) as call:
+            self.assertEqual(provenance.deleted_comment_authors("o/r", 7), ["acme-team[bot]", OWNER, None])
+        self.assertIn("COMMENT_DELETED_EVENT", call.call_args[0][0])
+        self.assertEqual(call.call_args[0][1]["number"], 7)
+
+    def test_follows_timeline_pages(self):
+        pages = [deletions_page([{"__typename": "User", "login": OWNER}], has_next=True, cursor="c1"),
+                 deletions_page([{"__typename": "Bot", "login": "acme-team"}])]
+        with mock.patch.object(gh, "graphql", side_effect=pages) as call:
+            self.assertEqual(provenance.deleted_comment_authors("o/r", 7), [OWNER, "acme-team[bot]"])
+        self.assertEqual(call.call_args_list[1][0][1]["after"], "c1")
+
+    def test_what_it_cannot_read_in_full_raises(self):
+        cases = {
+            "unavailable": {"side_effect": gh.GraphqlUnavailable("GraphQL is unavailable in this session")},
+            "no pull request": {"return_value": {"repository": {"pullRequest": None}}},
+            "a next page without a cursor": {"return_value": deletions_page([], has_next=True)},
+        }
+        for name, behaviour in cases.items():
+            with self.subTest(name), mock.patch.object(gh, "graphql", **behaviour):
+                with self.assertRaises(gh.GhError):
+                    provenance.deleted_comment_authors("o/r", 7)
+
+
 class OwnerCommandTest(unittest.TestCase):
     def test_an_unedited_owner_comment_counts(self):
         c = rest(1, OWNER, "/go")

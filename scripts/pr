@@ -97,7 +97,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, project, review, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, project, provenance, review, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -218,18 +218,30 @@ def link_recorder(repo: str, pr: dict) -> tuple:
     return login, ""
 
 
-def recorded_items(comments: list, recorder: str) -> List[int]:
-    """The issue numbers `recorder` linked the PR to, each once in the order recorded. A comment by anyone else,
-    or one whose first line is not exactly a link record, is no link however it is worded."""
+def recorded_items(comments: list, recorder: str, history: Optional[dict]) -> tuple:
+    """(the issue numbers `recorder` linked the PR to, each once in the order recorded; why a record is untrusted).
+
+    A comment by anyone else, or one whose first line is not exactly a link record, is no link however it is
+    worded. Anyone with write access can edit the recorder's comments, so any edit to one, by whomever and whatever
+    it says now, is a reason to fail closed rather than a link to drop: dropping it could hide a security issue.
+    history: `provenance.fetch` of the PR; None or an error means REST timestamps alone decide (edited = untrusted)."""
+    own = [c for c in comments if (c.get("user") or {}).get("type") == "Bot"
+           and _same_login((c.get("user") or {}).get("login"), recorder)]
+    trusted, rejected = provenance.screen(own, [recorder], history, editors=())
     items: List[int] = []
-    for comment in comments:
-        user = comment.get("user") or {}
+    for comment in trusted:
         match = _LINK_RECORD.match(comment.get("body") or "")
-        if match and user.get("type") == "Bot" and _same_login(user.get("login"), recorder):
-            number = int(match.group(1))
-            if number not in items:
-                items.append(number)
-    return items
+        if match and int(match.group(1)) not in items:
+            items.append(int(match.group(1)))
+    return items, [f"a comment of the team app on it may have been changed ({r['reason'][:200]})" for r in rejected]
+
+
+def unlinked_branch_item(pr: dict, items: List[int]) -> Optional[int]:
+    """The issue the head branch names (`fix/412-…`) when no trusted record links it. The branch is never a link
+    source: it only makes a missing or replaced record a reason to require the review."""
+    refs = review.item_refs((pr.get("head") or {}).get("ref") or "", branch_only=True)
+    number = int(refs[0]) if refs and refs[0].isdigit() else None
+    return number if number is not None and number not in items else None
 
 
 def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> tuple:
@@ -250,9 +262,16 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
     if recorder is None:
         return failed(why)
     try:
-        items = recorded_items(gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100"), recorder)
+        comments = gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
     except gh.GhError as exc:
         return failed(f"its comments could not be read ({str(exc)[:200]})")
+    items, untrusted = recorded_items(comments, recorder, provenance.fetch(repo, n))
+    if untrusted:
+        return failed(untrusted[0])
+    named = unlinked_branch_item(pr, items)
+    if named is not None:
+        return [], [f"PR #{n}'s head branch names #{named}, which no link record covers (pr link-pr {n}): review "
+                    "required"]
     if not items:
         return [], [f"PR #{n} is linked to no item (pr link-pr {n} records the link): review required"]
     labels = []
@@ -342,7 +361,9 @@ def link_issue_on_github(repo: str, pr: dict, item: Optional[str]) -> dict:
     if "pull_request" in issue:
         sys.exit(f"#{ref} is a pull request, not an issue")
     comments = gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
-    previous = [c for c in comments if recorded_items([c], recorder) == [int(ref)]]
+    history = provenance.fetch(repo, n)
+    # Only an unedited record is reused: the gate fails closed on an edited one, so a fresh record is no help either.
+    previous = [c for c in comments if recorded_items([c], recorder, history)[0] == [int(ref)]]
     record = previous[0] if previous else gh.api(
         f"repos/{repo}/issues/{n}/comments", "POST",
         {"body": f"{LINK_MARKER.format(item=ref)}\nLinked to #{ref} by `pr link-pr`: outside a console job the "

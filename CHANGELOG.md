@@ -13,7 +13,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   console's links. The PR's title, body, branch and anyone else's comments never add or remove a linked item.
   It still fails closed, with the reason, when there is no trusted source: no team app, a PR the team app opened
   itself (the recorder must not be the author), `tracker: console`, a base branch, comment list or linked issue it
-  cannot read, or no link. Inside a console job nothing changes.
+  cannot read, a team-app comment on the PR that was edited (by anyone: records are editable by every writer), a
+  head branch naming an issue no record covers (a deleted or replaced record), or no link. Inside a console job
+  nothing changes.
 - **Security hardening: blocked notes (#61, follow-ups from the #60 SECURITY review).**
   - A developer's blocked reason for an item wait starts `waits-for: <key>`. The orchestrator and `slot-dev` copy
     only that key, and only when it is shaped like `TC-41` or `41`. They never copy other text from the note and

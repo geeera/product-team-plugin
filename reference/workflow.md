@@ -68,10 +68,13 @@ review:
   every item the PR is linked to, never what the PR's title, body or branch name says. In a console job those are
   the console's links (`pr link-pr`, `GET …/prs/N/items`). Outside one (#64), on a `tracker: github` project, they
   are the team app's link records on the PR: comments by the team app's bot whose first line is
-  `<!-- product-team:pr-link #N -->`, which `pr link-pr` writes there; a comment by anyone else is no link. Links
-  it cannot read in full (a refusal, a page it cannot follow), a console project whose repository is not the
-  PR's, a PR linked to no item, and outside a job no trusted source (no team app, a PR the team app opened itself,
-  `tracker: console`, a base branch it cannot read) each make SECURITY required with the reason, never skipped. `pr link-pr --item KEY` and `backlog link-pr N PR` refuse an item the PR does
+  `<!-- product-team:pr-link #N -->`, which `pr link-pr` writes there; a comment by anyone else is no link.
+  Anyone with write access can edit or delete a record and anyone holding the team app's key can write one, so an
+  edit to any of the team app's comments on the PR (edit history, or REST timestamps when GraphQL is unavailable)
+  and a head branch naming an issue (`fix/412-…`) that no record covers each fail closed too. Links it cannot read
+  in full (a refusal, a page it cannot follow), a console project whose repository is not the PR's, a PR linked to
+  no item, and outside a job no trusted source (no team app, a PR the team app opened itself, `tracker: console`,
+  a base branch it cannot read) each make SECURITY required with the reason, never skipped. `pr link-pr --item KEY` and `backlog link-pr N PR` refuse an item the PR does
   not name (`Closes KEY`, or its branch), so what the reviewers read and what the gate reads agree.
 - `code_paths` are globs over repository paths: `**` crosses directories, `*` does not, a pattern without `/`
   matches a file name anywhere (`*.ts`), matching ignores case and a leading `./`. Brace sets (`{a,b}`),

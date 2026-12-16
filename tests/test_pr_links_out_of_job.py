@@ -11,7 +11,7 @@ import io
 import unittest
 from unittest import mock
 
-from ptlib import console, teamconfig
+from ptlib import console, provenance, teamconfig
 
 REPO = "acme/tc"
 TEAM = "acme-team[bot]"
@@ -19,15 +19,20 @@ OWNER = "acme-owner"
 GITHUB_BASE = "review:\n  qa: always\n"
 CONSOLE_BASE = "tracker: console\n"
 NOT_FOUND = pr.gh.GhError("GET … → HTTP 404: Not Found")
+AT = "2026-12-16T10:00:00Z"
+REST_ONLY = {"error": "GraphQL is not available"}  # history unread: REST timestamps decide
 
 
 def bot(login=TEAM):
     return {"login": login, "type": "Bot"}
 
 
-def record(item, user=None, tail="\nLinked to #{item} by `pr link-pr`."):
-    return {"user": user or bot(), "body": pr.LINK_MARKER.format(item=item) + tail.format(item=item),
-            "created_at": "2026-12-16T10:00:00Z"}
+def comment(body, user=None, cid=1, edited_at=None):
+    return {"id": cid, "user": user or bot(), "body": body, "created_at": AT, "updated_at": edited_at or AT}
+
+
+def record(item, user=None, tail="\nLinked to #{item} by `pr link-pr`.", cid=None, edited_at=None):
+    return comment(pr.LINK_MARKER.format(item=item) + tail.format(item=item), user, cid or item, edited_at)
 
 
 def issue(number, *labels):
@@ -66,10 +71,11 @@ class FakeGitHub:
 
 class OutOfJobCase(unittest.TestCase):
     def run_check(self, fake, base=GITHUB_BASE, files=("docs/a.md",), app=True, in_job=False, items=None,
-                  identity=None):
+                  identity=None, history=REST_ONLY):
         """`pr security-check` as the CLI computes it: (required, reasons)."""
         identity = identity or {"return_value": {"login": TEAM}}
         with mock.patch.object(pr.gh, "api", side_effect=fake.api), \
+                mock.patch.object(provenance, "fetch", return_value=history), \
                 mock.patch.object(pr.gh, "api_list", side_effect=fake.api_list), \
                 mock.patch.object(pr.gh, "app_mode", return_value=app), \
                 mock.patch.object(pr.gh, "app_identity", **identity), \
@@ -149,8 +155,35 @@ class NoTrustedSourceTest(OutOfJobCase):
         fake.api_list = mock.Mock(side_effect=pr.gh.GhError("GET … → HTTP 502"))
         self.assert_fails_closed(fake, "its comments could not be read")
 
+    def test_an_edited_record_rest_only(self):
+        # Retargeted from a security issue to a harmless one: REST shows the edit, so nothing is read from it.
+        fake = FakeGitHub(pull(), [record(9, edited_at="2026-12-16T12:00:00Z")], [issue(9)])
+        self.assert_fails_closed(fake, "may have been changed")
+
+    def test_a_record_edited_by_anyone_per_its_history(self):
+        for editor in ({"__typename": "User", "login": OWNER}, {"__typename": "Bot", "login": "acme-team"}):
+            with self.subTest(editor=editor["login"]):
+                history = {"comments": {"9": {"body": record(9)["body"], "author": TEAM, "edited": True,
+                                              "edited_at": AT, "editors": [provenance._login(editor)],
+                                              "complete": True}}}
+                fake = FakeGitHub(pull(), [record(9, edited_at="2026-12-16T12:00:00Z")], [issue(9)])
+                self.assert_fails_closed(fake, "may have been changed", history=history)
+
+    def test_a_record_edited_into_other_text_still_counts_as_changed(self):
+        # Editing a record so that it no longer looks like one must not silently drop the link.
+        fake = FakeGitHub(pull(head="chore/x"), [comment("thanks", edited_at="2026-12-16T12:00:00Z")], [issue(9)])
+        self.assert_fails_closed(fake, "may have been changed")
+
+    def test_a_replaced_record_does_not_cover_the_branchs_issue(self):
+        # A team-app key holder deletes the #64 record and posts one for harmless #63, bypassing link-pr.
+        fake = FakeGitHub(pull(head="fix/64-x", body="Closes #64"), [record(63)], [issue(63), issue(64, "security")])
+        required, reasons = self.run_check(fake)
+        self.assertTrue(required)
+        self.assertEqual(reasons, ["PR #57's head branch names #64, which no link record covers (pr link-pr 57): "
+                                   "review required"])
+
     def test_no_link_recorded(self):
-        self.assert_fails_closed(FakeGitHub(pull(), [], [issue(9)]), "PR #57 is linked to no item (pr link-pr 57")
+        self.assert_fails_closed(FakeGitHub(pull(head="chore/x"), [], [issue(9)]), "PR #57 is linked to no item (pr link-pr 57")
 
     def test_a_linked_issue_it_cannot_read(self):
         self.assert_fails_closed(FakeGitHub(pull(), [record(9)]), "linked issue #9 could not be read")
@@ -172,15 +205,15 @@ class AuthorFieldsTest(OutOfJobCase):
         record(10, user={"login": OWNER, "type": "User"}),  # the author's own "record"
         record(10, user={"login": TEAM, "type": "User"}),  # a user named like the bot
         record(10, user=bot("other-app[bot]")),  # another app
-        {"user": bot(), "body": f"see {pr.LINK_MARKER.format(item=10)}"},  # the marker not on the first line
-        {"user": bot(), "body": pr.LINK_MARKER.format(item=10) + "x"},  # a marker that does not end its line
+        comment(f"see {pr.LINK_MARKER.format(item=10)}", cid=20),  # the marker not on the first line
+        comment(pr.LINK_MARKER.format(item=10) + "x", cid=21),  # a marker that does not end its line
     ]
 
     def test_author_fields_never_widen(self):
         # #10 carries `security`; only the author's text points at it.
         issues = [issue(9), issue(10, "security")]
         trusted = self.run_check(FakeGitHub(pull(), [record(9)], issues))
-        author = pull(head="fix/10-x", title="Fixes #10", body="Closes #10")
+        author = pull(title="Fixes #10", body="Closes #10")
         forged = self.run_check(FakeGitHub(author, [record(9)] + self.FORGED, issues))
         self.assertEqual(trusted, (False, []))
         self.assertEqual(forged, trusted)
@@ -189,13 +222,13 @@ class AuthorFieldsTest(OutOfJobCase):
         # The trusted link is to a security issue; the author's text and forged records name a harmless one.
         issues = [issue(9, "security"), issue(10)]
         trusted = self.run_check(FakeGitHub(pull(), [record(9)], issues))
-        author = pull(head="fix/10-x", title="Fixes #10", body="Closes #10")
+        author = pull(title="Fixes #10", body="Closes #10")
         forged = self.run_check(FakeGitHub(author, [record(9)] + self.FORGED, issues))
         self.assertEqual(trusted, (True, ["issue labelled security"]))
         self.assertEqual(forged, trusted)
 
     def test_forged_records_alone_are_no_link(self):
-        fake = FakeGitHub(pull(body="Closes #10"), self.FORGED, [issue(10)])
+        fake = FakeGitHub(pull(head="chore/x", body="Closes #10"), self.FORGED, [issue(10)])
         required, reasons = self.run_check(fake)
         self.assertTrue(required)
         self.assertIn("is linked to no item", reasons[0])
@@ -209,6 +242,7 @@ class LinkPrOutOfJobTest(OutOfJobCase):
                 mock.patch.object(pr.gh, "app_identity", return_value={"login": TEAM}), \
                 mock.patch.object(pr, "base_project_text", return_value=base), \
                 mock.patch.object(teamconfig, "in_job", return_value=False), \
+                mock.patch.object(provenance, "fetch", return_value=REST_ONLY), \
                 mock.patch.object(console, "link_pr") as console_link:
             try:
                 return pr.link_pr(REPO, fake.pull["number"], item)
@@ -231,8 +265,13 @@ class LinkPrOutOfJobTest(OutOfJobCase):
         self.assertEqual(path, f"repos/{REPO}/issues/57/comments")
         self.assertTrue(fields["body"].startswith("<!-- product-team:pr-link #9 -->\n"))
         # Round trip: the comment the team app wrote is the link the gate reads.
-        fake.comments.append({"user": bot(), "body": fields["body"]})
+        fake.comments.append(comment(fields["body"]))
         self.assertEqual(self.run_check(fake), (True, ["issue labelled security"]))
+
+    def test_an_edited_record_is_not_reused(self):
+        fake = FakeGitHub(pull(), [record(9, edited_at="2026-12-16T12:00:00Z")], [issue(9)])
+        self.link(fake, item="9")
+        self.assertEqual(len(fake.posted), 1)
 
     def test_a_second_link_reuses_the_record(self):
         fake = FakeGitHub(pull(), [record(9)], [issue(9)])

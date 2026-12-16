@@ -6,6 +6,16 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Fix: `pr security-check` outside a console job (#64).** It no longer requires SECURITY on every local or hub
+  run because `TC_*` is unset. Outside a job, on a `tracker: github` project, it reads the PR's linked issues from
+  the team app's link records on the PR, which `pr link-pr N` now writes there (a comment by the team app's bot
+  whose first line is `<!-- product-team:pr-link #412 -->`), and judges their labels as a console job judges the
+  console's links. The PR's title, body, branch and anyone else's comments never add or remove a linked item.
+  It still fails closed, with the reason, when there is no trusted source: no team app, a PR the team app opened
+  itself (the recorder must not be the author), `tracker: console`, a base branch, comment list or linked issue it
+  cannot read, a team-app comment on the PR that was edited (by anyone: records are editable by every writer), a
+  head branch naming an issue no record covers (a deleted or replaced record), or no link. Inside a console job
+  nothing changes.
 - **Security hardening: blocked notes (#61, follow-ups from the #60 SECURITY review).**
   - A developer's blocked reason for an item wait starts `waits-for: <key>`. The orchestrator and `slot-dev` copy
     only that key, and only when it is shaped like `TC-41` or `41`. They never copy other text from the note and

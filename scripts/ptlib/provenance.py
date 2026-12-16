@@ -136,7 +136,7 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
     pullRequest(number: $number) {
       timelineItems(first: 100, after: $after, itemTypes: [COMMENT_DELETED_EVENT]) {
         pageInfo { hasNextPage endCursor }
-        nodes { ... on CommentDeletedEvent { createdAt deletedCommentAuthor %(actor)s } }
+        nodes { ... on CommentDeletedEvent { deletedCommentAuthor %(actor)s } }
       }
     }
   }

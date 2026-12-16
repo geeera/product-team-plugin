@@ -160,7 +160,7 @@ class FetchTest(unittest.TestCase):
 def deletions_page(actors, has_next=False, cursor=None):
     return {"repository": {"pullRequest": {"timelineItems": {
         "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
-        "nodes": [{"createdAt": "2026-12-16T10:00:00Z", "deletedCommentAuthor": a} for a in actors]}}}}
+        "nodes": [{"deletedCommentAuthor": a} for a in actors]}}}}
 
 
 class DeletedCommentAuthorsTest(unittest.TestCase):

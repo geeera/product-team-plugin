@@ -139,6 +139,15 @@ class ItemRefsTest(unittest.TestCase):
         self.assertEqual(review.item_refs("", "Closes TC-1, TC-2", "Fixes TC-3 TC-4 and #5 & TC-6; then TC-7"),
                          ["TC-1", "TC-2", "TC-3", "TC-4", "5", "TC-6"])
 
+    def test_a_bare_number_in_text_is_prose_not_a_reference(self):
+        # #68: GitHub reads `Closes #412`; `fixes 2 bugs` must not demand a link record for issue 2.
+        for title, body in (("This fixes 2 bugs", ""), ("", "Refs 3 and 4 tests"), ("", "Closes: 412")):
+            with self.subTest(title=title, body=body):
+                self.assertEqual(review.item_refs("chore/tidy", title, body), [])
+        self.assertEqual(review.item_refs("", "", "Fixes #9 and 2 bugs, closes TC-4 and 5 more"), ["9", "TC-4"])
+        # The head branch still names an issue by its bare number.
+        self.assertEqual(review.item_refs("fix/412-typo", "fixes 2 bugs"), ["412"])
+
     def test_text_without_a_closing_keyword_names_no_item(self):
         self.assertEqual(review.item_refs("feature/csv-export", "", "Implements TC-412"), [])
 

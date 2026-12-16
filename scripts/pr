@@ -17,14 +17,19 @@
   pr files N           changed paths
   pr security-check N  does this PR need a security review? reasons from the paths (the built-in rules plus the
                        `security_paths` globs of project.yml on the PR's base branch) and the labels of the items the
-                       team console links it to (`pr link-pr`), never what the PR's text names; links it cannot
-                       read, a console project of another repository, a PR linked to no item and a base-branch
-                       `security_paths` it cannot read each make the review required (fails closed)
+                       PR is linked to (`pr link-pr`), never what the PR's text names: in a console job the
+                       console's links; outside one, on a `tracker: github` project, the team app's link records on
+                       the PR (#64). Links it cannot read, a console project of another repository, a PR linked to
+                       no item, no trusted source outside a job (no team app, a PR the team app opened itself,
+                       `tracker: console`) and a base-branch `security_paths` it cannot read each make the review
+                       required (fails closed)
   pr link-pr N [--item KEY]
                        record PR N on its item in the team console (`pr-links`); the item is the head branch's
                        (`feature/tc-412-…`) unless --item names it, which the PR must name too (`Closes KEY`;
                        a bare #412 names this project's item 412, never another project's ST-412).
-                       A dev job links only an item it holds
+                       A dev job links only an item it holds. Outside a console job, on a `tracker: github` project,
+                       the team app records the link to GitHub issue N as a comment on the PR instead (`fix/412-…`
+                       or --item 412, named by the PR too); refused without a team app or on a PR it opened itself
   pr gate N            CI plus the independent verdicts it needs, each APPROVED on the current head commit: QA and
                        REVIEW as the console's team config requires them (`gates` of `…/team-config/resolved`,
                        read in the job), SECURITY whenever security-check says so. `why` explains each verdict;

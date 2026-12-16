@@ -65,10 +65,13 @@ review:
   PR can edit them). `github` or no key: `pr gate` reads this block from the base branch as before (a PR cannot
   relax its own gate; a change to `project.yml` itself needs SECURITY). Without the block, QA and REVIEW are
   required on every PR (the behaviour before 0.10.2). SECURITY is never configurable: `pr security-check` decides it. It reads the labels of
-  every item the console links the PR to (`pr link-pr`, `GET …/prs/N/items`), never what the PR's title, body
-  or branch name; links it cannot read in full (no `TC_*` job environment, a refusal, a page it cannot follow),
-  a console project whose repository is not the PR's, and a PR linked to no item each make SECURITY required
-  with the reason, never skipped. `pr link-pr --item KEY` and `backlog link-pr N PR` refuse an item the PR does
+  every item the PR is linked to, never what the PR's title, body or branch name says. In a console job those are
+  the console's links (`pr link-pr`, `GET …/prs/N/items`). Outside one (#64), on a `tracker: github` project, they
+  are the team app's link records on the PR: comments by the team app's bot whose first line is
+  `<!-- product-team:pr-link #N -->`, which `pr link-pr` writes there; a comment by anyone else is no link. Links
+  it cannot read in full (a refusal, a page it cannot follow), a console project whose repository is not the
+  PR's, a PR linked to no item, and outside a job no trusted source (no team app, a PR the team app opened itself,
+  `tracker: console`, a base branch it cannot read) each make SECURITY required with the reason, never skipped. `pr link-pr --item KEY` and `backlog link-pr N PR` refuse an item the PR does
   not name (`Closes KEY`, or its branch), so what the reviewers read and what the gate reads agree.
 - `code_paths` are globs over repository paths: `**` crosses directories, `*` does not, a pattern without `/`
   matches a file name anywhere (`*.ts`), matching ignores case and a leading `./`. Brace sets (`{a,b}`),

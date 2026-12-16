@@ -1110,16 +1110,31 @@ def create_sprint(due_on: str, title: Optional[str]) -> Dict[str, Any]:
     return sprint
 
 
+def _link_config() -> Optional[Config]:
+    """The job's config for building a console link, or None when there is none to build one from.
+
+    Error messages build links with this (#66: `backlog show N` outside a job), so the config error they are
+    reporting must not be raised again inside the handler; a link is optional, the error itself is not."""
+    try:
+        return config()
+    except ConsoleError as exc:
+        if exc.type in ("config-missing", "config-invalid"):
+            return None
+        raise
+
+
 def project_url() -> Optional[str]:
-    """The project's tracker page in the console, or None without TC_CONSOLE_URL."""
-    cfg = config()
-    return f"{cfg.console_url}/p/{urllib.parse.quote(cfg.project, safe='')}" if cfg.console_url else None
+    """The project's tracker page in the console, or None without TC_CONSOLE_URL or outside a console job."""
+    cfg = _link_config()
+    return f"{cfg.console_url}/p/{urllib.parse.quote(cfg.project, safe='')}" if cfg and cfg.console_url else None
 
 
 def item_url(number: int) -> Optional[str]:
-    """The item's page in the console, or None: behind the runner socket the API does not know its public origin."""
-    cfg = config()
-    return f"{cfg.console_url}/p/{urllib.parse.quote(cfg.project, safe='')}/t/{number}" if cfg.console_url else None
+    """The item's page in the console, or None: behind the runner socket the API does not know its public origin,
+    and outside a console job there is no project to address."""
+    cfg = _link_config()
+    return (f"{cfg.console_url}/p/{urllib.parse.quote(cfg.project, safe='')}/t/{number}"
+            if cfg and cfg.console_url else None)
 
 
 def report(exc: ConsoleError) -> int:

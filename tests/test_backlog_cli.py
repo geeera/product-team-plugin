@@ -57,6 +57,25 @@ class BodyFileTest(unittest.TestCase):
         self.assertIn("cannot read --body-file", str(caught.exception))
 
 
+class OutOfJobErrorTest(unittest.TestCase):
+    def test_show_outside_a_job_prints_one_line_and_exits_non_zero(self):
+        # #66: the error handler built a console link from the same missing config and raised again (a traceback).
+        import contextlib
+        import io
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", ["backlog", "show", "5"]), mock.patch.dict("os.environ", {}, clear=True), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            backlog.main()
+        self.assertNotEqual(caught.exception.code, 0)
+        self.assertEqual(err.getvalue().splitlines(),
+                         ["console: config-missing (TC_API_URL): TC_API_URL is not set: run this inside a console job"])
+
+    def test_console_links_are_none_without_a_job(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertIsNone(backlog.console.item_url(5))
+            self.assertIsNone(backlog.console.project_url())
+
+
 class AskCommandTest(unittest.TestCase):
     """`partial.next` for a failed `create --kind question` (team-console#703): it must be the full, runnable
     `backlog ask` command, not a template the caller has to fill in."""

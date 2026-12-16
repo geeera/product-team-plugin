@@ -120,7 +120,6 @@ class PickTest(unittest.TestCase):
         self.assertEqual((entry["agent"], entry["tier"]), ("flutter-dev", None))
 
 
-
 class SpecialistSecurityTest(unittest.TestCase):
     """#80: security work never runs on Fable, a project specialist's own pinned model included."""
     FABLE = {"flutter-dev": "claude-fable-5-1"}
@@ -152,7 +151,7 @@ class SpecialistSecurityTest(unittest.TestCase):
         self.assertEqual((entry["agent"], entry["tier"]), ("flutter-dev", None))
 
     def test_unknown_model_counts_as_possibly_fable(self):
-        for models in ({"flutter-dev": None}, None):
+        for models in ({"flutter-dev": None}, {"flutter-dev": "inherit"}, {"flutter-dev": "Inherit"}, None):
             with self.subTest(models=models):
                 entry = self.entry(["security"], models)
                 self.assertEqual(entry["agent"], "fullstack-dev")

@@ -147,9 +147,11 @@ def specialist_on_fable(specialist: str, labels: set, agent_models: Optional[Dic
     if specialist == "fullstack-dev" or not any(is_security_label(label) for label in labels):
         return ""
     model = (agent_models or {}).get(specialist)
-    if model and not tiers.is_fable(model):
+    # `inherit` is the session's model, which may be Fable: same as no `model:` line.
+    inherits = not model or model.casefold() == "inherit"
+    if not inherits and not tiers.is_fable(model):
         return ""
-    pinned = f"is pinned to {model}" if model else "has no model the picker can see (it may inherit Fable)"
+    pinned = "has no model the picker can see (it may inherit Fable)" if inherits else f"is pinned to {model}"
     return f"security work never runs on Fable: agent:{specialist} {pinned}"
 
 

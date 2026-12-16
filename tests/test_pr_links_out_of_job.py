@@ -234,6 +234,12 @@ class NamedIssuesNeedRecordsTest(OutOfJobCase):
                           [issue(9), dict(issue(60), pull_request={})])
         self.assertEqual(self.run_check(fake), (False, []))
 
+    def test_a_bare_number_in_prose_demands_no_record(self):
+        # #68: no `#`, no reference; the fake has no issue 2, so reading it would fail closed.
+        fake = FakeGitHub(pull(title="This fixes 2 bugs", body="Closes #9\n\nRefs 3 and 4 tests"), [record(9)],
+                          [issue(9)])
+        self.assertEqual(self.run_check(fake), (False, []))
+
     def test_a_named_issue_it_cannot_read_fails_closed(self):
         fake = FakeGitHub(pull(body="Closes #9, fixes #11"), [record(9)], [issue(9)])
         required, reasons = self.run_check(fake)
@@ -333,7 +339,7 @@ class LinkPrOutOfJobTest(OutOfJobCase):
             "`tracker: console`": (FakeGitHub(pull(), [], [issue(9)]), {"base": CONSOLE_BASE}),
             "no team app is configured": (FakeGitHub(pull(), [], [issue(9)]), {"app": False}),
             "opened by the team app": (FakeGitHub(pull(author=TEAM), [], [issue(9)]), {}),
-            "does not name 11": (FakeGitHub(pull(), [], [issue(11)]), {"item": "11"}),
+            "does not name #11: add `Closes #11`": (FakeGitHub(pull(), [], [issue(11)]), {"item": "11"}),
             "is not an issue number": (FakeGitHub(pull(body="Closes TC-9"), [], [issue(9)]), {"item": "TC-9"}),
             "names no issue": (FakeGitHub(pull(head="chore/tidy"), [], [issue(9)]), {}),
             "is a pull request": (FakeGitHub(pull(), [], [dict(issue(9), pull_request={})]), {}),

@@ -35,11 +35,15 @@ class TierTest(unittest.TestCase):
     def test_the_security_label_is_the_gates(self):
         # One name for the label (#75): the gate, tiering and the repository's label set must not drift apart.
         from ptlib import labels, review
-        self.assertEqual(tiers.SECURITY_LABEL, review.SECURITY_LABEL)
+        self.assertTrue(review.is_security_label(review.SECURITY_LABEL))
         self.assertIn(review.SECURITY_LABEL, labels.LABELS)
 
     def test_security_work_never_runs_on_fable(self):
         self.assertEqual(eff(["tier:heavy", "security"]), "standard")
+        for renamed in ("Security", "SECURITY"):  # #77: the guard ignores case, as the gate's history check does
+            with self.subTest(label=renamed):
+                self.assertEqual(eff(["tier:heavy", renamed]), "standard")
+        self.assertEqual(eff(["tier:heavy", "sec"]), "heavy")
         self.assertEqual(eff(["tier:standard", "tier-up", "security"]), "standard")
 
     def test_every_tier_has_an_agent_file_with_its_model(self):

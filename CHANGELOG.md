@@ -6,6 +6,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Fix: security work stays off Fable whatever the label's case (#77).** The tiering guard now matches the
+  `security` label case-insensitively (`Security` counts), as the gate's label-history check does.
+
 ## 0.12.2
 
 Follow-ups to the out-of-job security-check gate (#72, #75). No breaking changes; `pr security-check` can now

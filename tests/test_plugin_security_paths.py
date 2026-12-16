@@ -22,7 +22,10 @@ class PluginSecurityPathsTest(unittest.TestCase):
 
     def test_the_gate_and_identity_helpers_require_security_by_path(self):
         for path in ("scripts/pr", "scripts/ptlib/review.py", "scripts/ptlib/provenance.py", "scripts/ptlib/gh.py",
-                     "scripts/ptlib/ghapp.py", "scripts/ptlib/project.py", "scripts/ptlib/teamconfig.py"):
+                     "scripts/ptlib/ghapp.py", "scripts/ptlib/project.py", "scripts/ptlib/teamconfig.py",
+                     "scripts/ptlib/console.py", "scripts/ptlib/checks.py", "scripts/ptlib/transport.py",
+                     "scripts/vendor", "scripts/ptlib/vendoring.py", "agents/security.md",
+                     "reference/qa-checklists.md"):
             with self.subTest(path=path):
                 self.assertEqual(self.check(path), [f"project security path ({path}): {path}"])
 

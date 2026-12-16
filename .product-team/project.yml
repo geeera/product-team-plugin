@@ -11,3 +11,12 @@ security_paths:
   - "scripts/ptlib/provenance.py"
   - "scripts/ptlib/gh.py"
   - "scripts/ptlib/ghapp.py"
+  # The in-job link source and job token, the CI verdict the merge reads, and the HTTP layer carrying the tokens.
+  - "scripts/ptlib/console.py"
+  - "scripts/ptlib/checks.py"
+  - "scripts/ptlib/transport.py"
+  # What the plugin installs into products, and the instructions the security and QA reviewers follow.
+  - "scripts/vendor"
+  - "scripts/ptlib/vendoring.py"
+  - "agents/security.md"
+  - "reference/qa-checklists.md"

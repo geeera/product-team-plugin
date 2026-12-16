@@ -14,9 +14,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     The text still never adds a link. A named pull request or key (`TC-12`) needs no record.
   - `backlog show N` (and every console command) outside a job prints one line of error instead of a traceback:
     console links are optional and no longer re-raise the missing config inside the error handler.
-  - The plugin repository has a `.product-team/project.yml` whose `security_paths` mark `scripts/pr` and the gate
-    and identity helpers (`review`, `project`, `teamconfig`, `provenance`, `gh`, `ghapp`), so a change there
-    requires SECURITY by path.
+  - The plugin repository has a `.product-team/project.yml` whose `security_paths` mark `scripts/pr`, the gate and
+    identity helpers (`review`, `project`, `teamconfig`, `provenance`, `gh`, `ghapp`), the console client and its
+    transport (`console`, `transport`), the CI summary (`checks`), vendoring (`scripts/vendor`, `vendoring`) and the
+    security and QA reviewers' instructions, so a change there requires SECURITY by path.
 - **Fix: `pr security-check` outside a console job (#64).** It no longer requires SECURITY on every local or hub
   run because `TC_*` is unset. Outside a job, on a `tracker: github` project, it reads the PR's linked issues from
   the team app's link records on the PR, which `pr link-pr N` now writes there (a comment by the team app's bot

@@ -90,7 +90,7 @@ import shlex  # noqa: E402
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
-from typing import Optional  # noqa: E402
+from typing import List, Optional  # noqa: E402
 
 from ptlib import checks, console, gh, project, review, teamconfig, vendoring  # noqa: E402
 
@@ -157,16 +157,21 @@ def _cause(exc: console.ConsoleError) -> str:
     return teamconfig.cause(exc)
 
 
-def linked_labels(repo: str, n: int) -> tuple:
-    """(the PR's labels plus those of every item the console links it to, reasons the gate could not tell).
+def linked_labels(repo: str, n: int, config: Optional[str] = None) -> tuple:
+    """(the PR's labels plus those of every item it is linked to, reasons the gate could not tell).
 
-    The links are the console's `pr-links` (`GET …/prs/N/items`, team-console#627), never what the PR's title, body
-    or branch name, which its author writes. The gate fails closed: links it cannot read in full (no TC_* job
-    environment, unreachable, a refusal, a page it cannot follow), a project whose repository is not this PR's
-    (#628: a misconfigured job would judge another repository's PR N by this one's items) and a PR linked to no item
-    each make the security review required, never a skipped one."""
+    Inside a console job the links are the console's `pr-links` (`GET …/prs/N/items`, team-console#627). Outside
+    one (#64) they are the team app's link records on the PR (`github_linked_items`), and only on a project whose
+    items are GitHub issues (`tracker: github` in `config`, project.yml as the PR's base branch has it). Never what
+    the PR's title, body or branch name says, which its author writes. The gate fails closed: links it cannot read
+    in full (unreachable, a refusal, a page it cannot follow, no trusted source outside a job), a project whose
+    repository is not this PR's (#628: a misconfigured job would judge another repository's PR N by this one's
+    items) and a PR linked to no item each make the security review required, never a skipped one."""
     pr = gh.api(f"repos/{repo}/pulls/{n}")
     labels = [l["name"] for l in pr.get("labels", [])]
+    if not teamconfig.in_job():
+        items, unread = github_linked_items(repo, n, pr, config)
+        return labels + items, unread
     try:
         linked = console.pr_items(n)
     except console.ConsoleError as exc:
@@ -182,31 +187,116 @@ def linked_labels(repo: str, n: int) -> tuple:
     return labels, []
 
 
-def project_security_paths(repo: str, n: int, config: Optional[str] = None) -> tuple:
-    """(the `security_paths` globs of project.yml on the PR's base branch, reasons the gate could not tell).
+# The team app's record of a PR-to-issue link outside a console job (#64): the first line of its comment on the PR.
+LINK_MARKER = "<!-- product-team:pr-link #{item} -->"
+_LINK_RECORD = re.compile(r"\A<!-- product-team:pr-link #([1-9][0-9]{0,8}) -->(?:\r?\n|\Z)")
+NO_TRUSTED_LINKS = "outside a console job"
 
-    The base branch, never the head: a PR must not drop its own requirement by editing the list. A base it cannot
-    read or a list it cannot parse makes SECURITY required (fails closed): falling back to the built-in rules alone
-    would skip the review on exactly the paths the project marked."""
+
+def _same_login(a: Optional[str], b: Optional[str]) -> bool:
+    return bool(a) and bool(b) and a.lower() == b.lower()
+
+
+def link_recorder(repo: str, pr: dict) -> tuple:
+    """(the team app's bot login, '') when its link records on `pr` can be trusted, else (None, why not).
+
+    The records are trusted because the PR's author does not write them: a PR the team app opened itself, or a run
+    with no team app, has no such source, so the gate fails closed there."""
+    if not gh.app_mode():
+        return None, "no team app is configured (PT_TEAM_APP_ID) to record or read the links"
+    try:
+        login = gh.app_identity()["login"]
+    except gh.GhError as exc:
+        return None, f"the team app's identity could not be read ({str(exc)[:200]})"
+    if _same_login((pr.get("user") or {}).get("login"), login):
+        return None, f"PR #{pr.get('number')} was opened by the team app, which also records the links"
+    return login, ""
+
+
+def recorded_items(comments: list, recorder: str) -> List[int]:
+    """The issue numbers `recorder` linked the PR to, each once in the order recorded. A comment by anyone else,
+    or one whose first line is not exactly a link record, is no link however it is worded."""
+    items: List[int] = []
+    for comment in comments:
+        user = comment.get("user") or {}
+        match = _LINK_RECORD.match(comment.get("body") or "")
+        if match and user.get("type") == "Bot" and _same_login(user.get("login"), recorder):
+            number = int(match.group(1))
+            if number not in items:
+                items.append(number)
+    return items
+
+
+def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> tuple:
+    """(labels of the GitHub issues the team app linked PR #n to, reasons the gate could not tell), outside a job."""
+    def failed(why: str) -> tuple:
+        return [], [f"the items linked to PR #{n} have no trusted source {NO_TRUSTED_LINKS}: {why}: review required"]
+
+    if config is None:
+        return failed("project.yml on the base branch could not be read, so its tracker is unknown")
+    try:
+        tracker = project.tracker_from_text(config)
+    except ValueError as exc:
+        return failed(str(exc)[:200])
+    if tracker != "github":
+        return failed("this project's items live in the console (`tracker: console`), whose links only a console "
+                      "job can read")
+    recorder, why = link_recorder(repo, pr)
+    if recorder is None:
+        return failed(why)
+    try:
+        items = recorded_items(gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100"), recorder)
+    except gh.GhError as exc:
+        return failed(f"its comments could not be read ({str(exc)[:200]})")
+    if not items:
+        return [], [f"PR #{n} is linked to no item (pr link-pr {n} records the link): review required"]
+    labels = []
+    for number in items:
+        try:
+            issue = gh.api(f"repos/{repo}/issues/{number}")
+        except gh.GhError as exc:
+            return failed(f"linked issue #{number} could not be read ({str(exc)[:200]})")
+        if "pull_request" in issue:
+            return failed(f"linked #{number} is a pull request, not an issue")
+        labels += [label["name"] for label in issue.get("labels") or []]
+    return labels, []
+
+
+def base_config(repo: str, n: int) -> tuple:
+    """(project.yml as the PR's base branch has it, or None when it cannot be read; the reason it could not).
+
+    The base branch, never the head: a PR must not drop its own requirement by editing the file."""
     base = None
     try:
-        if config is None:
-            base = view(repo, n)["base"]
-            config = base_project_text(repo, base)
-        return project.security_paths_from_text(config), []
+        base = view(repo, n)["base"]
+        return base_project_text(repo, base), []
     except gh.GhError as exc:
-        return [], [f"security_paths could not be read from project.yml on the base branch {base or '?'} "
-                    f"({str(exc)[:200]}): review required"]
+        return None, [f"security_paths could not be read from project.yml on the base branch {base or '?'} "
+                      f"({str(exc)[:200]}): review required"]
+
+
+def project_security_paths(config: Optional[str]) -> tuple:
+    """(the `security_paths` globs of `config`, project.yml on the PR's base branch; reasons the gate could not tell).
+
+    A list it cannot parse makes SECURITY required (fails closed): falling back to the built-in rules alone would
+    skip the review on exactly the paths the project marked. None (unread) adds no reason: `base_config` gave it."""
+    if config is None:
+        return [], []
+    try:
+        return project.security_paths_from_text(config), []
     except ValueError as exc:
         return [], [f"project.yml on the base branch: {str(exc)[:200]}: review required"]
 
 
 def security_check(repo: str, n: int, paths: Optional[list] = None, config: Optional[str] = None) -> list:
     """`config`: project.yml as the PR's base branch has it, when the caller has already read it."""
-    labels, unread = linked_labels(repo, n)
-    globs, unknown = project_security_paths(repo, n, config)
+    unknown = []
+    if config is None:
+        config, unknown = base_config(repo, n)
+    labels, unread = linked_labels(repo, n, config)
+    globs, invalid = project_security_paths(config)
     changed = changed_files(repo, n) if paths is None else paths
-    return review.security_reasons(changed, labels, globs) + unread + unknown
+    return review.security_reasons(changed, labels, globs) + unread + unknown + invalid
 
 
 def item_key(ref: str) -> str:
@@ -222,8 +312,44 @@ def item_key(ref: str) -> str:
     return key
 
 
+def link_issue_on_github(repo: str, pr: dict, item: Optional[str]) -> dict:
+    """`pr link-pr` outside a console job (#64): the team app records the link as a comment on the PR, which the
+    gate trusts because the PR's author does not write it. Only on a project whose items are GitHub issues, and
+    only to an issue the PR names, so the PR's text, which the reviewers read, and the link the gate reads agree."""
+    n, head = pr["number"], (pr.get("head") or {}).get("ref") or ""
+    tracker = project.tracker_from_text(base_project_text(repo, pr["base"]["ref"]))
+    if tracker != "github":
+        sys.exit(f"PR #{n}: this project's items live in the console (`tracker: console`): link the PR from a "
+                 "console job")
+    recorder, why = link_recorder(repo, pr)
+    if recorder is None:
+        sys.exit(f"PR #{n}: the gate would not trust a link recorded here: {why}")
+    raw = item if item is not None else next(iter(review.item_refs(head, branch_only=True)), None)
+    if raw is None:
+        sys.exit(f"PR #{n}: its head branch {head!r} names no issue (fix/412-slug); pass --item NUMBER")
+    ref = review.item_ref(raw)
+    if not ref or "-" in ref:
+        sys.exit(f"{raw!r} is not an issue number: on a GitHub-issues project an item is its issue's number")
+    refusal = review.naming_refusal(pr, ref)
+    if refusal:
+        sys.exit(refusal)
+    issue = gh.api(f"repos/{repo}/issues/{ref}")
+    if "pull_request" in issue:
+        sys.exit(f"#{ref} is a pull request, not an issue")
+    comments = gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
+    previous = [c for c in comments if recorded_items([c], recorder) == [int(ref)]]
+    record = previous[0] if previous else gh.api(
+        f"repos/{repo}/issues/{n}/comments", "POST",
+        {"body": f"{LINK_MARKER.format(item=ref)}\nLinked to #{ref} by `pr link-pr`: outside a console job the "
+                 "review gate reads this issue's labels for this PR."})
+    return {"item": f"#{ref}", "pr": n, "pr_url": pr["html_url"], "head_ref": head,
+            "linked_at": record.get("created_at"), "url": issue.get("html_url"), "source": "github"}
+
+
 def link_pr(repo: str, n: int, item: Optional[str]) -> dict:
     pr = gh.api(f"repos/{repo}/pulls/{n}")
+    if not teamconfig.in_job():
+        return link_issue_on_github(repo, pr, item)
     head = (pr.get("head") or {}).get("ref") or ""
     if item is not None:
         ref = review.item_ref(item)

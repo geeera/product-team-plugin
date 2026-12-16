@@ -290,7 +290,7 @@ def follow_ups(reviews: List[dict], head_sha: str, reviewers: Iterable[str], req
                 kind = "finding" if match.group(2) else "chore"
                 title = _CONTROL.sub(" ", match.group(3)).strip()[:FOLLOW_UP_TITLE_MAX]
                 current = {"role": role, "kind": kind, "severity": match.group(2), "title": title, "detail": "",
-                           "labels": ["security"] if role == "SECURITY" and kind == "finding" else []}
+                           "labels": [SECURITY_LABEL] if role == "SECURITY" and kind == "finding" else []}
                 entries.append(current)
                 taken += 1
             elif current is not None and line.startswith((" ", "\t")) and line.strip():

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import AbstractSet, Iterable, Tuple
 
+from .review import SECURITY_LABEL
+
 ORDER = ("light", "standard", "heavy")
 AGENTS = {"light": "fullstack-dev-light", "standard": "fullstack-dev", "heavy": "fullstack-dev-heavy"}
 MODELS = {"light": "claude-sonnet-5", "standard": "claude-opus-5-5", "heavy": "claude-fable-5-1"}
@@ -38,7 +40,7 @@ def effective(labels: Iterable[str], *, burn: bool, hotfix: bool) -> Tuple[str, 
         why.append("burn window: quota to spare" if burn else "hotfix: no light work in production")
     tier = ORDER[rank]
     # Fable's extra cyber safeguards cause refusals on security work (SPEC decision 13).
-    if tier == "heavy" and "security" in labels:
+    if tier == "heavy" and SECURITY_LABEL in labels:
         tier = "standard"
         why.append("security work never runs on Fable")
     return tier, why

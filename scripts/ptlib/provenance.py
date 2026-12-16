@@ -146,9 +146,9 @@ query($owner: String!, $name: String!, $number: Int!, $after: String) {
 
 def deleted_comment_authors(repo: str, number: int) -> List[Optional[str]]:
     """The author of every comment ever deleted from pull request `number` (REST-form login, `slug[bot]` for an app's
-    bot; None when GitHub does not say), oldest first. REST has no record of a deleted comment, so this is GraphQL
-    only: it raises gh.GhError (gh.GraphqlUnavailable included) when the timeline cannot be read in full, and the
-    caller decides how to fail closed."""
+    bot; None when GitHub does not say), oldest first. Only GraphQL names the author: REST lists the same deletions
+    as `comment_deleted` issue events without one (`comment_deletions` reads those). Raises gh.GhError
+    (gh.GraphqlUnavailable included) when the timeline cannot be read in full; the caller decides how to fail closed."""
     owner, _, name = repo.partition("/")
     authors: List[Optional[str]] = []
     after: Optional[str] = None
@@ -165,6 +165,24 @@ def deleted_comment_authors(repo: str, number: int) -> List[Optional[str]]:
         after = info.get("endCursor")
         if not after:
             raise gh.GhError(f"pull request #{number}: the timeline has a next page but no cursor")
+
+
+def issue_events(repo: str, number: int) -> List[dict]:
+    """Every REST event of issue or pull request `number` (labels added and removed, comments deleted, …), oldest
+    first. Raises gh.GhError when the list cannot be read in full."""
+    return gh.api_list(f"repos/{repo}/issues/{number}/events?per_page=100")
+
+
+def comment_deletions(events: Iterable[dict]) -> int:
+    """How many comments `issue_events` says were deleted. REST does not say whose they were."""
+    return sum(1 for event in events if event.get("event") == "comment_deleted")
+
+
+def labels_in_history(events: Iterable[dict]) -> List[str]:
+    """The name of every label `issue_events` shows added to or taken off the issue, as it was named then (#72).
+    Events keep the name a label had at the time, so a label renamed or deleted since still shows up here."""
+    return [(event.get("label") or {}).get("name") or "" for event in events
+            if event.get("event") in ("labeled", "unlabeled")]
 
 
 def rest_unedited(item: dict) -> bool:

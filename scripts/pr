@@ -22,7 +22,8 @@
                        the PR (#64). Links it cannot read, a console project of another repository, a PR linked to
                        no item, no trusted source outside a job (no team app, a PR the team app opened itself,
                        `tracker: console`), outside a job an issue the head branch or a closing keyword in the
-                       title or body names that no record covers (#66) or a deleted team-app comment (#69), and a base-branch `security_paths` it
+                       title or body names that no record covers (#66) or a deleted team-app comment (#69) or a removed
+                       `security` label (#72), and a base-branch `security_paths` it
                        cannot read each make the review required (fails closed)
   pr link-pr N [--item KEY]
                        record PR N on its item in the team console (`pr-links`); the item is the head branch's
@@ -240,12 +241,21 @@ def recorded_items(comments: list, recorder: str, history: Optional[dict]) -> tu
 def deleted_record_reason(repo: str, n: int, recorder: str) -> str:
     """Why the records on PR #n may have lost a link, or '' (#69). Anyone with write access can delete a record and
     then edit its issue out of the PR's text, so no record or text check would see the link go: a deleted comment by
-    the recorder, or one GitHub does not name an author for, makes the gate fail closed, and so does a timeline it
-    cannot read in full (no GraphQL included). Re-linking does not undo a deletion: the SECURITY review is the way on."""
+    the recorder, or one GitHub does not name an author for, makes the gate fail closed. Without GraphQL (#72) the
+    REST events list the deletions but not their authors, so any deleted comment fails closed there, and a history
+    neither can read does too. Re-linking does not undo a deletion: the SECURITY review is the way on."""
     try:
         authors = provenance.deleted_comment_authors(repo, n)
     except gh.GhError as exc:
-        return f"its deleted comments could not be read, so a removed link record cannot be ruled out ({str(exc)[:200]})"
+        try:
+            deletions = provenance.comment_deletions(provenance.issue_events(repo, n))
+        except gh.GhError as rest_exc:
+            return (f"its deleted comments could not be read, so a removed link record cannot be ruled out "
+                    f"(GraphQL: {str(exc)[:150]}; REST: {str(rest_exc)[:150]})")
+        if deletions:
+            return (f"{deletions} comment(s) on it were deleted and only GraphQL, which could not be read "
+                    f"({str(exc)[:150]}), says whose, so a removed link record cannot be ruled out")
+        return ""
     if any(author is None or _same_login(author, recorder) for author in authors):
         return "a comment of the team app on it was deleted, which may have removed a link record"
     return ""
@@ -304,7 +314,7 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
                     "required"]
     if not items:
         return [], [f"PR #{n} is linked to no item (pr link-pr {n} records the link): review required"]
-    labels = []
+    labels, removed = [], []
     for number in items:
         try:
             issue = gh.api(f"repos/{repo}/issues/{number}")
@@ -312,7 +322,18 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
             return failed(f"linked issue #{number} could not be read ({str(exc)[:200]})")
         if "pull_request" in issue:
             return failed(f"linked #{number} is a pull request, not an issue")
-        labels += [label["name"] for label in issue.get("labels") or []]
+        current = [label["name"] for label in issue.get("labels") or []]
+        labels += current
+        if review.SECURITY_LABEL not in current:
+            # A writer can take the label off a linked issue, or rename or delete it in the repo, instead of
+            # touching a record (#72): any trace of it in the history that the issue no longer carries fails closed.
+            try:
+                history = provenance.labels_in_history(provenance.issue_events(repo, number))
+                if any(review.is_security_label(name) for name in history):
+                    removed.append(f"linked issue #{number} had the {review.SECURITY_LABEL} label, which it no "
+                                   "longer carries (removed, renamed or deleted): review required")
+            except gh.GhError as exc:
+                return failed(f"linked issue #{number}'s label history could not be read ({str(exc)[:200]})")
     unrecorded = []
     for number in unlinked_text_items(pr, items):
         try:
@@ -322,8 +343,8 @@ def github_linked_items(repo: str, n: int, pr: dict, config: Optional[str]) -> t
         # A pull request cannot be linked (link-pr refuses it), so naming one demands no record.
         if "pull_request" not in named_issue:
             unrecorded.append(number)
-    return labels, [f"PR #{n} names #{number} in its title or body, which no link record covers "
-                    f"(pr link-pr {n} --item {number}): review required" for number in unrecorded]
+    return labels, removed + [f"PR #{n} names #{number} in its title or body, which no link record covers "
+                              f"(pr link-pr {n} --item {number}): review required" for number in unrecorded]
 
 
 def base_config(repo: str, n: int) -> tuple:

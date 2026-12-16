@@ -5,6 +5,14 @@ import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
 ROLES = ("QA", "REVIEW", "SECURITY")
+SECURITY_LABEL = "security"  # an item carrying it needs SECURITY on every PR linked to it
+
+
+def is_security_label(name: str) -> bool:
+    """Whether a label in an item's history was `security` in any case (#72). `security_reasons` itself matches the
+    exact name, as the gate contract with the console pins (`Security` is not it); a label renamed to `Security`
+    still fails the out-of-job gate closed, because its history keeps the old name."""
+    return (name or "").casefold() == SECURITY_LABEL
 # The whole first line must be the verdict: "QA: APPROVED (conditional on CI)" is not an approval.
 _VERDICT = re.compile(r"^\s*(QA|REVIEW|SECURITY):\s*(APPROVED|CHANGES REQUESTED)\s*$", re.IGNORECASE)
 
@@ -113,7 +121,7 @@ def security_reasons(paths: Iterable[str], labels: Iterable[str] = (), security_
     base branch): they only add to the built-in rules, never remove one."""
     project_paths = [(p, glob_regex(p, "security_paths")) for p in security_paths if p.strip()]
     reasons = []
-    if "security" in set(labels):
+    if SECURITY_LABEL in set(labels):
         reasons.append("issue labelled security")
     for path in paths:
         if AGENT_TOOLING.search(path):

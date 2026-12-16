@@ -47,11 +47,13 @@ def pull(number=57, author=OWNER, head="fix/9-x", title="Tidy", body="Closes #9"
 
 
 class FakeGitHub:
-    """GET /pulls/N, /issues/N and /issues/N/comments from dicts; a missing path is a 404."""
+    """GET /pulls/N, /issues/N, /issues/N/comments and /issues/N/events from dicts; a missing path is a 404.
+    `events`: {issue or PR number: its REST events, or an exception to raise}; none by default."""
 
-    def __init__(self, the_pull, comments=(), issues=()):
+    def __init__(self, the_pull, comments=(), issues=(), events=None):
         self.pull, self.comments, self.posted = the_pull, list(comments), []
         self.issues = {i["number"]: i for i in issues}
+        self.events = dict(events or {})
 
     def api(self, path, method="GET", fields=None, auth=None):
         if method == "POST":
@@ -65,20 +67,41 @@ class FakeGitHub:
         raise NOT_FOUND
 
     def api_list(self, path):
+        if path.endswith("/events?per_page=100"):
+            number = int(path.split("/")[-2])
+            assert path == f"repos/{REPO}/issues/{number}/events?per_page=100", path
+            events = self.events.get(number, [])
+            if isinstance(events, Exception):
+                raise events
+            return list(events)
         assert path == f"repos/{REPO}/issues/{self.pull['number']}/comments?per_page=100", path
         return list(self.comments)
 
 
+def unlabeled(name):
+    return {"event": "unlabeled", "label": {"name": name}}
+
+
+def labeled(name):
+    return {"event": "labeled", "label": {"name": name}}
+
+
+DELETED = {"event": "comment_deleted", "id": 1}
+
+
 class OutOfJobCase(unittest.TestCase):
     def run_check(self, fake, base=GITHUB_BASE, files=("docs/a.md",), app=True, in_job=False, items=None,
-                  identity=None, history=REST_ONLY, deletions=None):
+                  identity=None, history=REST_ONLY, deletions=None, graphql=None):
         """`pr security-check` as the CLI computes it: (required, reasons). `deletions`: the authors of the PR's
-        deleted comments as `provenance.deleted_comment_authors` returns them (none by default)."""
+        deleted comments as `provenance.deleted_comment_authors` returns them (none by default). `graphql`: mock
+        `gh.graphql` instead, so the real `deleted_comment_authors` runs."""
         identity = identity or {"return_value": {"login": TEAM}}
         deletions = deletions or {"return_value": []}
+        timeline = mock.patch.object(pr.gh, "graphql", **graphql) if graphql is not None else \
+            mock.patch.object(provenance, "deleted_comment_authors", **deletions)
         with mock.patch.object(pr.gh, "api", side_effect=fake.api), \
                 mock.patch.object(provenance, "fetch", return_value=history), \
-                mock.patch.object(provenance, "deleted_comment_authors", **deletions), \
+                timeline, \
                 mock.patch.object(pr.gh, "api_list", side_effect=fake.api_list), \
                 mock.patch.object(pr.gh, "app_mode", return_value=app), \
                 mock.patch.object(pr.gh, "app_identity", **identity), \
@@ -283,14 +306,98 @@ class DeletedRecordsTest(OutOfJobCase):
         fake = FakeGitHub(pull(), [record(9)], self.ISSUES)
         self.assertEqual(self.run_check(fake, deletions={"return_value": [OWNER, "other-app[bot]"]}), (False, []))
 
-    def test_an_unreadable_timeline_fails_closed(self):
-        for exc in (pr.gh.GraphqlUnavailable("GraphQL is unavailable in this session"), pr.gh.GhError("HTTP 502")):
+    NO_GRAPHQL = (pr.gh.GraphqlUnavailable("GraphQL is unavailable in this session"), pr.gh.GhError("HTTP 502"))
+
+    def test_without_graphql_rest_events_decide_and_no_deletion_passes(self):
+        # #72: cloud sessions have no GraphQL; a PR without any deleted comment must not need SECURITY there.
+        for exc in self.NO_GRAPHQL:
             with self.subTest(exc=type(exc).__name__):
-                required, reasons = self.run_check(FakeGitHub(pull(), [record(9)], self.ISSUES),
-                                                   deletions={"side_effect": exc})
+                fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={57: [{"event": "labeled"}]})
+                self.assertEqual(self.run_check(fake, deletions={"side_effect": exc}), (False, []))
+
+    def test_without_graphql_any_deleted_comment_fails_closed(self):
+        # REST does not say whose comment it was, so the team app's cannot be told from anyone else's.
+        for exc in self.NO_GRAPHQL:
+            with self.subTest(exc=type(exc).__name__):
+                fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={57: [DELETED]})
+                required, reasons = self.run_check(fake, deletions={"side_effect": exc})
                 self.assertTrue(required)
                 self.assertEqual(len(reasons), 1, reasons)
-                self.assertIn("its deleted comments could not be read", reasons[0])
+                self.assertIn("1 comment(s) on it were deleted and only GraphQL, which could not be read", reasons[0])
+                self.assertTrue(reasons[0].endswith("review required"), reasons[0])
+
+    def test_a_history_neither_graphql_nor_rest_can_read_fails_closed(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={57: pr.gh.GhError("HTTP 502")})
+        required, reasons = self.run_check(fake, deletions={"side_effect": self.NO_GRAPHQL[0]})
+        self.assertTrue(required)
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("its deleted comments could not be read", reasons[0])
+        self.assertIn("REST: HTTP 502", reasons[0])
+
+    def test_the_gate_reads_deletions_through_graphql(self):
+        # Only gh.graphql is mocked: the real provenance.deleted_comment_authors maps the bot's GraphQL login.
+        def page(*actors):
+            return {"repository": {"pullRequest": {"timelineItems": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                "nodes": [{"deletedCommentAuthor": a} for a in actors]}}}}
+        team = {"__typename": "Bot", "login": TEAM[:-len("[bot]")]}
+        owner = {"__typename": "User", "login": OWNER}
+        for actors, required in (((), False), ((owner,), False), ((team,), True), ((None,), True)):
+            with self.subTest(actors=actors):
+                fake = FakeGitHub(pull(), [record(9)], [issue(9)])
+                self.assertEqual(self.run_check(fake, graphql={"return_value": page(*actors)})[0], required)
+
+    def test_a_renamed_head_branch_cannot_narrow_without_deleting_a_record(self):
+        # #72 (pre-existing case from #69): renaming fix/11-… to fix/9-… only adds a demand for #9's record; the
+        # #11 record still links #11, and taking it away is a deletion, which fails closed.
+        renamed = FakeGitHub(pull(head="fix/9-x", body="Closes #9"), [record(11)], self.ISSUES)
+        required, reasons = self.run_check(renamed)
+        self.assertTrue(required)
+        self.assertIn("head branch names #9, which no link record covers", reasons[0])
+        relinked = FakeGitHub(pull(head="fix/9-x", body="Closes #9"), [record(9), record(11)], self.ISSUES)
+        self.assertEqual(self.run_check(relinked), (True, ["issue labelled security"]))
+        dropped = FakeGitHub(pull(head="fix/9-x", body="Closes #9"), [record(9)], self.ISSUES)
+        self.assertTrue(self.run_check(dropped, deletions={"return_value": [TEAM]})[0])
+
+
+class SecurityLabelHistoryTest(OutOfJobCase):
+    """#72: taking `security` off a linked issue, or renaming or deleting the label in the repo, narrows the gate as
+    deleting a record would, so any trace of it the issue no longer carries fails closed."""
+
+    HAD_IT = "linked issue #9 had the security label, which it no longer carries (removed, renamed or deleted): " \
+             "review required"
+
+    def test_a_removed_security_label_keeps_the_review_required(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9, "type:chore")], events={9: [unlabeled("security")]})
+        self.assertEqual(self.run_check(fake), (True, [self.HAD_IT]))
+
+    def test_a_label_renamed_in_the_repo_keeps_the_review_required(self):
+        # A rename writes no event: the issue's `labeled` event still names `security`, the issue now carries `sec`.
+        fake = FakeGitHub(pull(), [record(9)], [issue(9, "sec")], events={9: [labeled("security")]})
+        self.assertEqual(self.run_check(fake), (True, [self.HAD_IT]))
+
+    def test_a_label_renamed_to_another_case_keeps_the_review_required(self):
+        # `Security` is not the label the gate requires (console contract), but the history still shows `security`.
+        renamed = FakeGitHub(pull(), [record(9)], [issue(9, "Security")], events={9: [labeled("security")]})
+        self.assertEqual(self.run_check(renamed), (True, [self.HAD_IT]))
+        removed = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: [labeled("SECURITY")]})
+        self.assertEqual(self.run_check(removed), (True, [self.HAD_IT]))
+
+    def test_other_labels_in_the_history_change_nothing(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: [labeled("needs:owner"),
+                                                                       unlabeled("needs:owner")]})
+        self.assertEqual(self.run_check(fake), (False, []))
+
+    def test_a_label_still_on_the_issue_needs_no_history(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9, "security")], events={9: pr.gh.GhError("HTTP 502")})
+        self.assertEqual(self.run_check(fake), (True, ["issue labelled security"]))
+
+    def test_a_label_history_it_cannot_read_fails_closed(self):
+        fake = FakeGitHub(pull(), [record(9)], [issue(9)], events={9: pr.gh.GhError("HTTP 502")})
+        required, reasons = self.run_check(fake)
+        self.assertTrue(required)
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("linked issue #9's label history could not be read", reasons[0])
 
 
 class AuthorFieldsTest(OutOfJobCase):

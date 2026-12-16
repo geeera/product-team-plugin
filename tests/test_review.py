@@ -111,6 +111,14 @@ class ProjectSecurityPathsTest(unittest.TestCase):
                 self.assertNotIn("review.", str(caught.exception))
 
 
+class SecurityLabelTest(unittest.TestCase):
+    def test_the_history_match_ignores_case_but_the_requirement_does_not(self):
+        # The exact-name requirement is the console contract (tests/contract/fixtures/gate); history is ours (#72).
+        self.assertTrue(all(review.is_security_label(n) for n in ("security", "Security", "SECURITY")))
+        self.assertFalse(any(review.is_security_label(n) for n in ("sec", "security-ish", "")))
+        self.assertEqual(review.security_reasons([], ["Security"]), [])
+
+
 class ItemRefsTest(unittest.TestCase):
     def test_the_head_branch_comes_first_then_closing_keywords_each_once(self):
         refs = review.item_refs("feature/tc-412-login", "Fix login (refs TC-412)",

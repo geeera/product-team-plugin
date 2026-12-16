@@ -193,6 +193,25 @@ class DeletedCommentAuthorsTest(unittest.TestCase):
                     provenance.deleted_comment_authors("o/r", 7)
 
 
+class IssueEventsTest(unittest.TestCase):
+    """#72: the REST events behind the gate's fallback and label history."""
+
+    def test_reads_every_page_of_the_issue_events(self):
+        with mock.patch.object(gh, "api_list", return_value=[{"event": "labeled"}]) as call:
+            self.assertEqual(provenance.issue_events("o/r", 7), [{"event": "labeled"}])
+        call.assert_called_once_with("repos/o/r/issues/7/events?per_page=100")
+
+    def test_counts_deleted_comments(self):
+        events = [{"event": "comment_deleted"}, {"event": "labeled"}, {"event": "comment_deleted"}]
+        self.assertEqual(provenance.comment_deletions(events), 2)
+        self.assertEqual(provenance.comment_deletions([]), 0)
+
+    def test_labels_in_the_history_keep_the_name_they_had_then(self):
+        events = [{"event": "labeled", "label": {"name": "security"}}, {"event": "unlabeled", "label": {"name": "x"}},
+                  {"event": "comment_deleted"}, {"event": "unlabeled"}]
+        self.assertEqual(provenance.labels_in_history(events), ["security", "x", ""])
+
+
 class OwnerCommandTest(unittest.TestCase):
     def test_an_unedited_owner_comment_counts(self):
         c = rest(1, OWNER, "/go")

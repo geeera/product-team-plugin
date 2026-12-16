@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Security: a deleted link record fails the out-of-job gate closed (#69).** Deleting the team app's record and
+  then editing its issue out of the PR's text left the records and the text in agreement, so the linked set could
+  narrow unseen. `pr security-check` now reads the PR's timeline for deleted comments (GraphQL
+  `CommentDeletedEvent`): one written by the team app, or by an author GitHub does not name, requires SECURITY, and
+  so does a timeline it cannot read in full (no GraphQL included). Re-linking does not clear it; the review does.
 - **Fix: security-check follow-ups from #64 (#66).**
   - Outside a console job, every issue the PR's title or body names after a closing keyword (`Closes #412`,
     `Fixes #9 and #11`, `Refs #7`: the issues `pr link-pr --item` accepts) needs a team-app link record too, the

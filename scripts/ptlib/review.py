@@ -37,15 +37,18 @@ DEPENDENCY_FILES = re.compile(
 
 # The items a PR names (ADR 0006 decision 2): a key (`TC-412`, any prefix the console uses) or a bare number, as the
 # head branch's first segment after its type (`feature/tc-412-slug`, `Fix/412-slug`) or after a closing keyword in
-# the title or body (`Closes TC-412`, `Fixes #412, #413 and TC-9`). The gate no longer reads them (it reads the
+# the title or body (`Closes TC-412`, `Fixes #412, #413 and TC-9`; there a bare number is not a reference). The gate no longer reads them (it reads the
 # console's links, team-console#627); a link is refused unless the PR names its item, so the PR's text, which the
 # reviewers read, and the link the gate reads agree.
 _REF = r"(?:[A-Za-z]{2,5}-|#)?[1-9][0-9]{0,8}"
 _BRANCH_REF = re.compile(rf"(?i)^[a-z]+/({_REF})(?:[-_/.]|$)")
 _KEYWORD = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s*:?\s+")
-_FIRST_REF = re.compile(rf"({_REF})\b")
+# In the title or body a reference carries its `#` or key prefix, as GitHub reads `Closes #412` (#68): a bare number
+# after a keyword is prose (`fixes 2 bugs`), and naming it would demand a link record for an unrelated issue.
+_TEXT_REF = r"(?:[A-Za-z]{2,5}-|#)[1-9][0-9]{0,8}"
+_FIRST_REF = re.compile(rf"({_TEXT_REF})\b")
 # Every key of a list after one keyword: `TC-1, TC-2`, `TC-1 TC-2`, `TC-1 and TC-2`, `TC-1 & TC-2`.
-_NEXT_REF = re.compile(rf"(?i)(?:\s*(?:,|&|\band\b)\s*|\s+)({_REF})\b")
+_NEXT_REF = re.compile(rf"(?i)(?:\s*(?:,|&|\band\b)\s*|\s+)({_TEXT_REF})\b")
 # Markdown a reader does not see as part of a key (`**TC-412**`, `` `TC-412` ``, `[TC-412](…)`), and the other
 # hyphens a key may be typed with.
 _MARKUP = re.compile(r"[*_`~\[\]()<>\"']")
@@ -100,7 +103,8 @@ def naming_refusal(pr: dict, key: str) -> str:
     head = (pr.get("head") or {}).get("ref") or ""
     if names_item(item_refs(head, pr.get("title") or "", pr.get("body") or ""), key):
         return ""
-    return (f"PR #{pr.get('number')} does not name {key}: add `Closes {key}` to its body (or name it in the head "
+    shown = f"#{key}" if key.isdigit() else key  # in text a bare number is no reference (#68)
+    return (f"PR #{pr.get('number')} does not name {shown}: add `Closes {shown}` to its body (or name it in the head "
             f"branch, feature/{key.lower()}-slug) so the PR says which item it is for, then link again")
 
 

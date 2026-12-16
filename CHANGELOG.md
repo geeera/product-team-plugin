@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Fix: a bare number after a closing keyword is prose, not a reference (#68).** In a PR's title or body only
+  `#412` or a key (`TC-412`) names an item, as GitHub reads `Closes #412`; `fixes 2 bugs` no longer makes
+  `pr security-check` demand a link record for issue 2 outside a job, and no longer counts as naming item 2 for
+  `pr link-pr`. The head branch still names an issue by its bare number (`fix/412-…`). The `security_paths` gaps
+  #68 also listed shipped in #67.
 - **Fix: security-check follow-ups from #64 (#66).**
   - Outside a console job, every issue the PR's title or body names after a closing keyword (`Closes #412`,
     `Fixes #9 and #11`, `Refs #7`: the issues `pr link-pr --item` accepts) needs a team-app link record too, the

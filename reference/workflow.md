@@ -72,7 +72,8 @@ review:
   Anyone with write access can edit or delete a record and anyone holding the team app's key can write one, so an
   edit to any of the team app's comments on the PR (edit history, or REST timestamps when GraphQL is unavailable)
   a head branch naming an issue (`fix/412-…`) that no record covers, and (#66) an issue the title or body names
-  after a closing keyword (`Closes #412`, `Fixes #9 and #11`, `Refs #7`, the issues `pr link-pr --item` accepts)
+  after a closing keyword (`Closes #412`, `Fixes #9 and #11`, `Refs #7`, the issues `pr link-pr --item` accepts;
+  a bare number there is prose, #68)
   that no record covers each fail closed too: the branch and the text only demand records, never add a link. Links it cannot read
   in full (a refusal, a page it cannot follow), a console project whose repository is not the PR's, a PR linked to
   no item, and outside a job no trusted source (no team app, a PR the team app opened itself, `tracker: console`,

@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.12.2
+
+Follow-ups to the out-of-job security-check gate (#72, #75). No breaking changes; `pr security-check` can now
+require SECURITY in a few more cases outside a console job (a removed `security` label, an unreadable history).
+
 - **Security-check follow-ups from #69 (#72).**
   - Without GraphQL (cloud sessions) the out-of-job gate no longer requires SECURITY on every PR: it reads the PR's
     REST events, which list deleted comments without their author, and fails closed only when there is one (or when

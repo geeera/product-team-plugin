@@ -13,6 +13,11 @@ MODELS = {"light": "claude-sonnet-5", "standard": "claude-opus-5-5", "heavy": "c
 ROLES = {"light": "dev-light", "standard": "dev", "heavy": "dev-heavy"}
 
 
+def is_fable(model: str) -> bool:
+    """Whether an agent's pinned model is a Fable one (`claude-fable-5-1`, the `fable` alias, a later version)."""
+    return "fable" in (model or "").casefold()
+
+
 def fold(tier: str, disabled_roles: AbstractSet[str]) -> Tuple[str, list]:
     """(tier, reasons): a tier whose developer role the console's team config switched off folds to `standard`."""
     if tier != "standard" and ROLES[tier] in disabled_roles:

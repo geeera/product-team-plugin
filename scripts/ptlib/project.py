@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
+import os
+from typing import Dict, Optional
 
 PROJECT_FILE = ".product-team/project.yml"
 # A user login, or a GitHub App's bot login (`<app-slug>[bot]`).
@@ -368,3 +369,34 @@ def imported_settings_from_text(text: str) -> dict:
         if m:
             settings["owner.language"] = m.group(1)
     return settings
+
+
+def agent_model_from_text(text: str) -> Optional[str]:
+    """The `model:` an agent file's frontmatter pins, or None (no frontmatter, no line, an empty value)."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return None
+        m = re.match(r"^model:[ \t]*['\"]?([^'\"#\s]*)['\"]?[ \t]*(#.*)?$", line)
+        if m:
+            return m.group(1) or None
+    return None
+
+
+def agent_models(agents_dir: str) -> Optional[Dict[str, Optional[str]]]:
+    """Each project agent in `agents_dir` (`.claude/agents/<name>.md`) with its pinned model, or None without
+    the directory. An unreadable file maps to None, which the picker treats as possibly Fable (#80)."""
+    if not os.path.isdir(agents_dir):
+        return None
+    models: Dict[str, Optional[str]] = {}
+    for name in os.listdir(agents_dir):
+        if not name.endswith(".md"):
+            continue
+        try:
+            with open(os.path.join(agents_dir, name), encoding="utf-8") as f:
+                models[name[:-3]] = agent_model_from_text(f.read())
+        except (OSError, UnicodeDecodeError):
+            models[name[:-3]] = None
+    return models

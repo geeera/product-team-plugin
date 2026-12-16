@@ -305,10 +305,9 @@ def cmd_next(args) -> None:
                   caps_override=view["caps"]).to_dict()
     # In the console's queue order (each issue carries `queue`): the picker dispatches in it, not by number.
     issues = console.issues(sprint_titles(sprints), state="open")
-    agents_dir = os.path.join(os.getcwd(), ".claude", "agents")
-    known = ({f[:-3] for f in os.listdir(agents_dir) if f.endswith(".md")} | {"fullstack-dev"}
-             if os.path.isdir(agents_dir) else None)
-    plan = picker.pick(issues, ctx["sprint"], ctx, known, teamconfig.disabled_roles(view))
+    models = project.agent_models(os.path.join(os.getcwd(), ".claude", "agents"))
+    known = set(models) | {"fullstack-dev"} if models is not None else None
+    plan = picker.pick(issues, ctx["sprint"], ctx, known, teamconfig.disabled_roles(view), models)
     plan["context"] = ctx
     plan["team_config"] = teamconfig.summary(view, drift)
     out(plan)

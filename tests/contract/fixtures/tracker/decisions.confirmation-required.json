@@ -1,0 +1,42 @@
+{
+  "route": "POST /api/v1/projects/:slug/items/:key/decisions",
+  "as": {
+    "kind": "owner",
+    "role": "owner",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/items/TC-1/decisions",
+    "body": {
+      "command": "approve",
+      "text": "",
+      "via": "push",
+      "decision": {
+        "revision": "4fdbcf007ba5a92712945378e5051f6db059e9303a5135d02d997c944e936e36",
+        "choices": [
+          {
+            "number": 1,
+            "letter": "a"
+          },
+          {
+            "number": 2,
+            "letter": "b"
+          }
+        ],
+        "confirmed": false
+      }
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "type": "https://team-console/problems/answer-confirmation-required",
+      "title": "The owner confirms this decision first",
+      "status": 422,
+      "instance": "request-id",
+      "detail": "A decision about money, legal exposure, access or a release is confirmed before it is written",
+      "categories": ["money"]
+    }
+  }
+}

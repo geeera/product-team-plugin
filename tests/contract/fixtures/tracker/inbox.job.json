@@ -23,6 +23,7 @@
           "ask": "Ship the beta to the first ten users?",
           "authorTrusted": true,
           "category": "scope",
+          "categories": ["scope"],
           "recommendation": "approve",
           "context": null
         }

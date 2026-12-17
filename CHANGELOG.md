@@ -13,6 +13,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   specialist is pinned to Fable, inherits the session's model (`inherit`, or no `model:` line), or pins a value the
   picker cannot read safely, it is routed to the tier's developer instead,
   with a `tier_notes` line that says why.
+- **Console lock moved to team-console `8af8c04c` (#82).** The gate's golden fixtures are re-copied from
+  team-console #1467, which regenerated them for the #68 rule (a bare number after a closing keyword names no item).
+  The tracker fixtures and the vendored `tc-design` build follow the same lock: four new decision fixtures, three new
+  icons. The console's label seed now carries `epic` and `blocked:external`, so `backlog init` no longer reports
+  them missing against it.
 
 ## 0.12.2
 

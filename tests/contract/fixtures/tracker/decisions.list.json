@@ -22,6 +22,9 @@
           "via": "web",
           "decidedAt": "2026-11-12T10:00:00.000Z",
           "sourceUrl": null,
+          "questions": null,
+          "revision": null,
+          "categories": null,
           "item": {
             "key": "TC-2",
             "number": 2

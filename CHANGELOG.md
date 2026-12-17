@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.12.3
+
+Security-routing fixes and a console lock bump (#77, #80, #82). No breaking changes.
+
 - **Fix: security work stays off Fable whatever the label's case (#77).** The tiering guard now matches the
   `security` label case-insensitively (`Security` counts), as the gate's label-history check does.
 - **Fix: a project specialist never takes security work on Fable (#80).** `backlog next` reads the `model:` each

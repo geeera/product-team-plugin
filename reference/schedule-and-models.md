@@ -44,7 +44,8 @@ The `architect` sizes every approved issue in `slot-pm`; `backlog next` turns th
 Guard rails, in code (`scripts/ptlib/tiers.py`): no label → `standard`; the burn window and hotfixes have no
 `light` work; two failed review rounds (`review-failed`, then `tier-up`) raise the tier one step; security-
 labelled work is never built on Fable (it runs on `standard`). Product specialists (`agent:<name>`) keep their own
-model. `sprint-metrics` reports shipped and raised issues per tier — if `light` keeps getting raised, size stricter.
+model, except on security-labelled work when that model is Fable or one the picker cannot see (`inherit`, no
+`model:` line): `backlog next` then routes it to the tier's developer (#80). `sprint-metrics` reports shipped and raised issues per tier — if `light` keeps getting raised, size stricter.
 
 P0/P1 bugs and release blockers do not count against the cap. The plan itself comes from `scripts/backlog next`
 (`scripts/ptlib/picker.py`): the order and the caps are code with tests, not a judgement call per run.
@@ -60,6 +61,8 @@ P0/P1 bugs and release blockers do not count against the cap. The plan itself co
 
 Security reviews are never delegated to Fable (its extra cyber safeguards cause refusals) — they go to
 `security` on Opus. Project-specific agents (`agent:<name>` issues) use whatever model their own file pins.
+The picker reads that pin as written: an alias such as `opus` remapped through an environment variable
+(`ANTHROPIC_DEFAULT_OPUS_MODEL`) to Fable is invisible to it, so agent files pin full model IDs.
 
 Role variants exist only to pin a second model to the same role: `qa-runner` is `qa` on Sonnet for mechanical
 regression runs, `scribe` is the Haiku formatter.

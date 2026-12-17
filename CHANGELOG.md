@@ -8,6 +8,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 - **Fix: security work stays off Fable whatever the label's case (#77).** The tiering guard now matches the
   `security` label case-insensitively (`Security` counts), as the gate's label-history check does.
+- **Fix: a project specialist never takes security work on Fable (#80).** `backlog next` reads the `model:` each
+  `.claude/agents/<name>.md` pins. When the issue carries the `security` label (any case) and the `agent:<name>`
+  specialist is pinned to Fable, inherits the session's model (`inherit`, or no `model:` line), or pins a value the
+  picker cannot read safely, it is routed to the tier's developer instead,
+  with a `tier_notes` line that says why.
 
 ## 0.12.2
 

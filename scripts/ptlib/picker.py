@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import AbstractSet, Dict, List, Optional
 
 from . import tiers
+from .review import is_security_label
 from .teamconfig import AGENT_ROLES
 
 # Roles that review, plan or design; development never goes to them even when an issue asks for it.
@@ -56,9 +57,11 @@ def agent_for(issue: dict, known_agents: Optional[set] = None, disabled_roles: A
 
 
 def pick(issues: List[dict], sprint: Optional[str], ctx: dict, known_agents: Optional[set] = None,
-         disabled_roles: AbstractSet[str] = frozenset()) -> Dict[str, list]:
+         disabled_roles: AbstractSet[str] = frozenset(),
+         agent_models: Optional[Dict[str, Optional[str]]] = None) -> Dict[str, list]:
     """ctx: slot-context output (`mode`, `is_burn`, `caps`). known_agents: project agent names, when known.
-    disabled_roles: the job roles the console's team config switched off (skipped, and their tiers folded)."""
+    disabled_roles: the job roles the console's team config switched off (skipped, and their tiers folded).
+    agent_models: each project agent's pinned `model:` (None when it pins none), when known (#80)."""
     caps = ctx["caps"]
     freeze = ctx["mode"] == "freeze"
     urgent, rework, planned, skipped, needs_note = [], [], [], [], []
@@ -114,14 +117,14 @@ def pick(issues: List[dict], sprint: Optional[str], ctx: dict, known_agents: Opt
     dispatch = []
     for issue in urgent:
         reason = "urgent rework (outside the cap)" if issue.get("status") == "in-progress" else "urgent (outside the cap)"
-        dispatch.append(_entry(issue, ctx, freeze, reason, disabled_roles))
+        dispatch.append(_entry(issue, ctx, freeze, reason, disabled_roles, agent_models))
     for reason, group in (("QA asked for changes", rework), ("planned", planned)):
         for issue in group:
             if budget <= 0:
                 skipped.append({"number": issue["number"], "reason": "over the cap for this run"})
                 continue
             budget -= 1
-            dispatch.append(_entry(issue, ctx, freeze, reason, disabled_roles))
+            dispatch.append(_entry(issue, ctx, freeze, reason, disabled_roles, agent_models))
 
     return {"dispatch": dispatch, "skipped": skipped, "needs_architect_note": needs_note,
             "parallel": caps["parallel_devs"]}
@@ -137,12 +140,33 @@ def is_hotfix(issue: dict) -> bool:
     return "in-production" in _labels(issue) and issue.get("kind") == "bug" and _severity(issue) in SEV_RANK
 
 
-def _entry(issue: dict, ctx: dict, freeze: bool, reason: str, disabled_roles: AbstractSet[str]) -> dict:
+def specialist_on_fable(specialist: str, labels: set, agent_models: Optional[Dict[str, Optional[str]]]) -> str:
+    """Why security work must not go to this project specialist, or '' (#80). Security work never runs on Fable
+    (SPEC decision 13), and a specialist keeps its own pinned model, so the tier guard does not cover it. A model the
+    picker cannot see counts as possibly Fable: an agent without `model:` inherits the session's."""
+    if specialist == "fullstack-dev" or not any(is_security_label(label) for label in labels):
+        return ""
+    model = (agent_models or {}).get(specialist)
+    # `inherit` is the session's model, which may be Fable: same as no `model:` line.
+    inherits = not model or model.casefold() == "inherit"
+    if not inherits and not tiers.is_fable(model):
+        return ""
+    pinned = "has no model the picker can see (it may inherit Fable)" if inherits else f"is pinned to {model}"
+    return f"security work never runs on Fable: agent:{specialist} {pinned}"
+
+
+def _entry(issue: dict, ctx: dict, freeze: bool, reason: str, disabled_roles: AbstractSet[str],
+           agent_models: Optional[Dict[str, Optional[str]]] = None) -> dict:
     hotfix = is_hotfix(issue)
     specialist = agent_for(issue)[0]
     tier, tier_notes = tiers.effective(_labels(issue), burn=bool(ctx.get("is_burn")), hotfix=hotfix)
     tier, folded = tiers.fold(tier, disabled_roles)
     tier_notes += folded
+    rerouted = specialist_on_fable(specialist, _labels(issue), agent_models)
+    if rerouted:
+        # The tier's developer instead: tiers.effective already keeps security work off the Fable tier.
+        tier_notes.append(f"{rerouted}; routed to {tiers.AGENTS[tier]}")
+        specialist = "fullstack-dev"
     if issue.get("status") == "in-progress":
         # Rework continues on the open PR: its branch and base come from the PR, not from today's mode.
         base, prefix = None, None

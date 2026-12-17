@@ -120,6 +120,47 @@ class PickTest(unittest.TestCase):
         self.assertEqual((entry["agent"], entry["tier"]), ("flutter-dev", None))
 
 
+class SpecialistSecurityTest(unittest.TestCase):
+    """#80: security work never runs on Fable, a project specialist's own pinned model included."""
+    FABLE = {"flutter-dev": "claude-fable-5-1"}
+    OPUS = {"flutter-dev": "claude-opus-5-5"}
+
+    def entry(self, labels, models):
+        return picker.pick([issue(1, labels=["agent:flutter-dev", *labels])], S, NORMAL,
+                           known_agents=set(models) | {"fullstack-dev"} if models is not None else None,
+                           agent_models=models)["dispatch"][0]
+
+    def test_fable_specialist_with_the_security_label_falls_back(self):
+        for label in ("security", "Security"):
+            with self.subTest(label=label):
+                entry = self.entry([label], self.FABLE)
+                self.assertEqual((entry["agent"], entry["tier"]), ("fullstack-dev", "standard"))
+                self.assertTrue(any("agent:flutter-dev is pinned to claude-fable-5-1" in note
+                                    and "routed to fullstack-dev" in note for note in entry["tier_notes"]))
+
+    def test_fallback_never_lands_on_the_fable_tier(self):
+        entry = self.entry(["security", "tier:heavy"], self.FABLE)
+        self.assertNotEqual(entry["agent"], "fullstack-dev-heavy")
+
+    def test_fable_specialist_without_the_label_keeps_its_work(self):
+        entry = self.entry(["sec"], self.FABLE)
+        self.assertEqual((entry["agent"], entry["tier"], entry["tier_notes"]), ("flutter-dev", None, []))
+
+    def test_non_fable_specialist_keeps_security_work(self):
+        entry = self.entry(["security"], self.OPUS)
+        self.assertEqual((entry["agent"], entry["tier"]), ("flutter-dev", None))
+
+    def test_unknown_model_counts_as_possibly_fable(self):
+        for models in ({"flutter-dev": None}, {"flutter-dev": "inherit"}, {"flutter-dev": "Inherit"}, None):
+            with self.subTest(models=models):
+                entry = self.entry(["security"], models)
+                self.assertEqual(entry["agent"], "fullstack-dev")
+                self.assertTrue(any("may inherit Fable" in note for note in entry["tier_notes"]))
+
+    def test_fable_alias_counts(self):
+        self.assertEqual(self.entry(["security"], {"flutter-dev": "fable"})["agent"], "fullstack-dev")
+
+
 class ReviewRegressionTest(unittest.TestCase):
     def test_urgent_rework_bypasses_the_zero_freeze_cap(self):
         plan = picker.pick([issue(9, "bug", status="in-progress", labels=["sev:critical", "qa:changes-requested"])], S, FREEZE)

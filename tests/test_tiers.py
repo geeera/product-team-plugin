@@ -15,6 +15,13 @@ def eff(labels, burn=False, hotfix=False):
 
 
 class TierTest(unittest.TestCase):
+    def test_is_fable(self):
+        for model, fable in (("claude-fable-5-1", True), ("fable", True), ("Claude-Fable-6", True),
+                             ("claude-opus-5-5", False), ("sonnet", False), ("", False), (None, False)):
+            with self.subTest(model=model):
+                self.assertIs(tiers.is_fable(model), fable)
+        self.assertTrue(tiers.is_fable(tiers.MODELS["heavy"]))
+
     def test_architect_label_decides(self):
         self.assertEqual(eff(["tier:light"]), "light")
         self.assertEqual(eff(["tier:heavy"]), "heavy")

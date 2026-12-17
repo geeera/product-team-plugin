@@ -1,8 +1,11 @@
-"""Minimal readers for .product-team/project.yml (stdlib only: no YAML parser is guaranteed in cloud sessions)."""
+"""Minimal readers for .product-team/project.yml and the project's agent frontmatter (stdlib only: no YAML parser
+is guaranteed in cloud sessions)."""
 from __future__ import annotations
 
+import os
 import re
-from typing import Optional
+import stat
+from typing import Dict, Optional
 
 PROJECT_FILE = ".product-team/project.yml"
 # A user login, or a GitHub App's bot login (`<app-slug>[bot]`).
@@ -368,3 +371,60 @@ def imported_settings_from_text(text: str) -> dict:
         if m:
             settings["owner.language"] = m.group(1)
     return settings
+
+
+# A plain model ID or alias (`claude-fable-5-1`, `opus`, `us.anthropic.claude-…`); anything else is unreadable here.
+_MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/\[\]-]*$")
+# Agent files are a few KB; a cap keeps a hostile one (or a symlink to a device) from exhausting memory.
+_AGENT_FILE_CAP = 64 * 1024
+
+
+def agent_model_from_text(text: str) -> Optional[str]:
+    """The `model:` an agent file's frontmatter pins, or None when it pins nothing the picker can trust: no
+    frontmatter, no line, an empty value, `inherit` (the session's model), a block scalar or alias, a value that is
+    not a plain model ID, or a second `model:` line (which one wins depends on the parser)."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    found = []
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = re.match(r"^model:[ \t]*(.*?)[ \t]*(?:[ \t]#.*)?$", line)
+        if m:
+            found.append(m.group(1))
+    else:
+        return None  # no closing `---`: not frontmatter
+    if len(found) != 1:
+        return None
+    value = found[0]
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1]
+    if not _MODEL_ID.match(value) or value.casefold() == "inherit":
+        return None
+    return value
+
+
+def _read_agent_file(path: str) -> Optional[str]:
+    """A regular agent file's text (symlinks and devices refused, size capped), or None."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        with open(path, encoding="utf-8") as f:
+            text = f.read(_AGENT_FILE_CAP + 1)
+    except (OSError, UnicodeDecodeError):
+        return None
+    return text if len(text) <= _AGENT_FILE_CAP else None
+
+
+def agent_models(agents_dir: str) -> Optional[Dict[str, Optional[str]]]:
+    """Each project agent in `agents_dir` (`.claude/agents/<name>.md`) with its pinned model, or None without
+    the directory. A file the picker cannot read or trust maps to None, which it treats as possibly Fable (#80)."""
+    if not os.path.isdir(agents_dir):
+        return None
+    models: Dict[str, Optional[str]] = {}
+    for name in os.listdir(agents_dir):
+        if name.endswith(".md"):
+            text = _read_agent_file(os.path.join(agents_dir, name))
+            models[name[:-3]] = agent_model_from_text(text) if text is not None else None
+    return models

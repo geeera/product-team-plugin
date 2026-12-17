@@ -1,0 +1,42 @@
+{
+  "route": "POST /api/v1/projects/:slug/items/:key/decisions",
+  "as": {
+    "kind": "owner",
+    "role": "owner",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/items/TC-1/decisions",
+    "body": {
+      "command": "approve",
+      "text": "",
+      "via": "web",
+      "decision": {
+        "revision": "0000000000000000000000000000000000000000000000000000000000000000",
+        "choices": [
+          {
+            "number": 1,
+            "letter": "a"
+          },
+          {
+            "number": 2,
+            "letter": "b"
+          }
+        ],
+        "confirmed": false
+      }
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/question-changed",
+      "title": "The question changed",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "The questions or their recommendations changed since they were read; read the item again",
+      "revision": "4fdbcf007ba5a92712945378e5051f6db059e9303a5135d02d997c944e936e36"
+    }
+  }
+}

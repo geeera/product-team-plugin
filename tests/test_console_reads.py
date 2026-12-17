@@ -28,8 +28,8 @@ FIXTURES = ROOT / "tests" / "contract" / "fixtures" / "tracker"
 TEAM_CONFIG = ROOT / "tests" / "contract" / "fixtures" / "team-config"
 P = "/api/v1/projects/tc"
 # Labels this plugin added that the console's seed (and so labels.list) does not carry yet; empty again once the
-# console lock moves past the console's vendor update of this plugin.
-PENDING_IN_SEED = ("epic", "blocked:external")
+# console lock moves past the console's vendor update of this plugin (#82: `epic`, `blocked:external` are seeded).
+PENDING_IN_SEED = ()
 
 
 def load(name):
@@ -238,7 +238,8 @@ class BacklogReadTest(ScriptTestCase):
         code, out, _ = self.run_cli(backlog, "init")
         # The console seeds its labels from this plugin's LABELS, so a label the plugin adds reaches the vendored
         # fixture only after the console's next vendor update (#59 → `epic`, `blocked:external`).
-        self.assertEqual((code, out["missing"], out["created"]), (1, list(PENDING_IN_SEED), []))
+        self.assertEqual((code, out["missing"], out["created"]), 
+                         (1 if PENDING_IN_SEED else 0, list(PENDING_IN_SEED), []))
         labels = fixture_body("labels.list")["labels"] + [{"name": name} for name in PENDING_IN_SEED]
         self.fake.on("GET", f"{P}/labels", (200, {"labels": labels}, {}))
         code, out, _ = self.run_cli(backlog, "init")

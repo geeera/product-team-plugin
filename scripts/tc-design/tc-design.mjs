@@ -75,7 +75,10 @@ var DESIGN_ICONS = [
   "add-square",
   "paperclip",
   "pencil",
-  "flag"
+  "flag",
+  "gauge",
+  "decisions",
+  "hourglass"
 ];
 var TEXT = { kind: "text" };
 var BOOL = { kind: "bool" };

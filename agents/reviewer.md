@@ -31,7 +31,7 @@ security always read the whole change in context.
 4. **Tests** — new logic, shared code and bug fixes have tests that assert behaviour; a bug fix has a regression
    test; no weakened assertions.
 5. **Change hygiene** — no unrelated edits, no dead or commented-out code, no generated files edited by hand, no
-   new dependency without a stated reason.
+   new dependency without a stated reason, none published less than 7 days ago (advisory exception: `security`).
 
 ## Verdict
 Take `head_sha` from `PR view N` before you start. Post one review with

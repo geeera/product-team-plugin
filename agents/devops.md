@@ -35,9 +35,9 @@ Read first: `${CLAUDE_PLUGIN_ROOT}/reference/workflow.md`, `${CLAUDE_PLUGIN_ROOT
 - $0 budget. Paid plan, upgrade, add-on, domain → owner `/approve` first.
 - Free-tier limit hit → stop that work, `status:blocked`, a `money` question with options.
 - Never disable a failing security check to get green; fix it or file a finding.
-- Dependency and action bumps (workflows, `Dockerfile`, Dependabot): pick a version published at least 7 days ago and
-  record its age in the PR body. Younger is allowed only for a published advisory fix once SECURITY verifies its
-  provenance. A Dependabot config you add carries `cooldown` (`default-days: 7`; `semver-major-days: 14` where the
+- Adding or bumping a dependency, action or base image (workflows, `Dockerfile`, Dependabot): pick a version
+  published at least 7 days ago and record its age in the PR body. Younger is allowed only for the first patched
+  version of an advisory listed in GHSA/OSV, once SECURITY verifies its provenance. A Dependabot config you add carries `cooldown` (`default-days: 7`; `semver-major-days: 14` where the
   ecosystem supports it). Dependabot security updates are not delayed by it.
 
 Every comment you post on an issue starts with `**DevOps note**` on its first line, and example commands go in backticks: owner commands are read only outside team comments (`reference/workflow.md` → Approvals).

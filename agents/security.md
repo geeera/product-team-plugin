@@ -24,6 +24,10 @@ configuration it relies on.
   revocations, audit records.
 - Secrets never in code, logs, client bundles or CI output; PII minimised and never logged.
 - Dependencies and CI: maintained packages, no known critical CVE, pinned actions, least-privilege tokens.
+- Dependency changes: check the publish age of every new version (`npm view <pkg> time --json` or equivalent). A
+  version younger than 7 days is a blocker. Exception: the first patched version of a published advisory, once you
+  verify its provenance (trusted publishing, attestations, `npm audit signatures`) and the PR records the exact
+  publish date.
 
 Take `head_sha` from `PR view N` before you start. Post one review with
 `PR review N --commit <head_sha> --body-file <file>` whose first line is exactly `SECURITY: APPROVED` or

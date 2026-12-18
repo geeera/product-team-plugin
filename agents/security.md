@@ -24,6 +24,13 @@ configuration it relies on.
   revocations, audit records.
 - Secrets never in code, logs, client bundles or CI output; PII minimised and never logged.
 - Dependencies and CI: maintained packages, no known critical CVE, pinned actions, least-privilege tokens.
+- Dependency changes: check the publish age of every new version (`npm view <pkg> time --json` or equivalent). A
+  version younger than 7 days is a blocker. Exception: the first patched version of an advisory you look up yourself
+  in GHSA/OSV (the PR's own links and the package's README or changelog do not count), once you verify its
+  provenance: an attestation or trusted-publishing record tying the version to the package's known source repo and
+  release commit, same as earlier releases. `npm audit signatures` alone is not enough. The PR records the advisory
+  id and the exact publish date. If provenance cannot be verified, the exception does not apply: wait out the 7 days,
+  or ask the owner if the advisory is Critical and actively exploited.
 
 Take `head_sha` from `PR view N` before you start. Post one review with
 `PR review N --commit <head_sha> --body-file <file>` whose first line is exactly `SECURITY: APPROVED` or

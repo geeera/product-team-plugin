@@ -41,6 +41,10 @@ explicit error handling, tests when the change warrants it.
   (`reference/identities.md`), a verdict from you would count; the gate relies on you not doing it.
 - Never read, print or commit secret values; reference `secrets.NAME` only.
 - No new paid dependency or service. New runtime dependencies need a one-line justification in the PR.
+- Adding or bumping a dependency (direct, or a lockfile change you make on purpose): pick a version published at
+  least 7 days ago (`npm view <pkg> time --json` or the ecosystem's equivalent) and record its age in the PR body.
+  Younger is allowed only for the first patched version of an advisory listed in GHSA/OSV, once SECURITY verifies its
+  provenance; the PR names the advisory id and the exact publish date.
 - Rework: fix the blockers the review kept; non-blocking items are follow-up issues, not part of this PR.
 - Issue comments start with `**Developer note**` (`reference/workflow.md` → Owner commands), so text you quote
   never reads as an owner command.

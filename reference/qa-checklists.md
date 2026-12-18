@@ -13,7 +13,8 @@ conventions and the owner's engineering baseline.
 - Sessions/tokens: expiry, rotation, httpOnly/secure/sameSite cookies.
 - No secrets in code, logs or client bundles; no PII in logs.
 - SSRF / open redirect / file upload checks where relevant.
-- New dependencies: maintained, licence compatible, no known critical CVE.
+- New dependencies: maintained, licence compatible, no known critical CVE, published at least 7 days ago (advisory
+  exception: see `security`).
 
 ## Accessibility
 - Keyboard: every action reachable, visible focus, no trap. Screen reader: names, roles, live regions.

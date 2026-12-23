@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.13.0
+
+The PM chat for the console and a minimum release age for dependency bumps (team-console#1553, #85). No breaking
+changes.
+
 - **The PM answers in the console chat (team-console#1553).** New headless skill `pm-chat` for the console's `chat`
   job (team-console ADR 0011) and new script `chat` (`unanswered`, `thread`, `progress`, `reply`). This version reads
   and replies only: it changes no item, run or decision, and tells the owner where to do that in the console. A reply

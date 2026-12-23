@@ -84,7 +84,7 @@ class FrontmatterTest(unittest.TestCase):
             self.assertEqual(frontmatter(path)["name"], path.parent.name)
 
     def test_reviewing_agents_cannot_edit(self):
-        for name in ("qa", "qa-runner", "reviewer", "security"):
+        for name in ("qa", "qa-runner", "reviewer", "light-reviewer", "security"):
             disallowed = frontmatter(ROOT / "agents" / f"{name}.md").get("disallowedTools", "")
             for tool in ("Edit", "Write"):
                 self.assertIn(tool, disallowed, name)

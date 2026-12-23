@@ -6,6 +6,14 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Light gate: one review for a small, low-risk change (#87).** `pr gate` requires one `LIGHT` verdict, from the new
+  `light-reviewer` agent, instead of QA and REVIEW when the script itself finds the change small and low-risk: from the
+  diff, the linked `tier:light` issue and the new `light_paths` key of `project.yml` on the base branch
+  (`reference/workflow.md` → Light gate). Off without that key and inside console jobs. SECURITY is required exactly as
+  before. `pr gate` now also prints `gate` and `light` outside a job.
+- **The merge commit records the gate (#87).** `pr merge` ends the commit message with `Merge-Gate: light|full` and
+  `Reviewed-Head: <sha>`. The commit messages GitHub lists in a squash stay above it on the full gate. Because
+  `pr merge` now writes the body itself, the repository's own squash-message setting no longer applies to it.
 - **Dependency bumps wait 7 days (#85).** `fullstack-dev`, `-light`, `-heavy` and `devops` pick versions published at
   least 7 days ago and record the age in the PR; `security` treats a younger version as a blocker. Exception: the first
   patched version of a published advisory, once SECURITY verifies its provenance and the PR records the publish date.

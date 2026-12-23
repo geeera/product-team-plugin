@@ -55,7 +55,7 @@ P0/P1 bugs and release blockers do not count against the cap. The plan itself co
 | Model | ID | Used by |
 | ----- | -- | ------- |
 | Fable 5.1 | `claude-fable-5-1` | `architect`; `kickoff`, `foundation`, ADRs; `fullstack-dev-heavy` |
-| Opus 5.5 | `claude-opus-5-5` | orchestrator (`slot-*`, `adopt`, `demo-*`), `pm`, `ux-designer`, `ui-designer`, `qa`, `security`, `fullstack-dev` |
+| Opus 5.5 | `claude-opus-5-5` | orchestrator (`slot-*`, `adopt`, `demo-*`), `pm`, `ux-designer`, `ui-designer`, `qa`, `light-reviewer`, `security`, `fullstack-dev` |
 | Sonnet 5 | `claude-sonnet-5` | `fullstack-dev-light`, `reviewer`, `devops`, `analyst`, `qa-runner` (regression) |
 | Haiku 4.5 | `claude-haiku-4-5-20251001` | `scribe`: labels, changelog, summary formatting |
 

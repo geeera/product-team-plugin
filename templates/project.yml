@@ -59,6 +59,13 @@ review:
 # security_paths:
 #   - "apps/runner/templates/**"
 
+# Where a small, low-risk change may live to merge with one combined review instead of QA and REVIEW (the light gate,
+# reference/workflow.md → Light gate). Off without this key. List leaf code and docs only, never shared code or a whole
+# repository: the gate's own exclusions (CI, configuration, server code, shared code, …) and size limits apply on top.
+# Globs as in code_paths, matched with case. Read from the PR's base branch. Optional.
+# light_paths:
+#   - "libs/web/pages/**"
+
 team:
   # Release channel the daily self-update follows: `stable` (every release) or a tag such as v0.3.0 (pinned).
   plugin_ref: stable

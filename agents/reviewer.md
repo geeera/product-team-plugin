@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Code reviewer. Reviews every pull request for code quality against the project's own conventions and the owner's engineering baseline — structure, module boundaries, duplication, types, error handling, tests — independently of QA. Cannot edit code. Use for every PR before merge, in parallel with qa.
+description: Code reviewer. Reviews pull requests for code quality against the project's own conventions and the owner's engineering baseline — structure, module boundaries, duplication, types, error handling, tests — independently of QA. Cannot edit code. Use for every PR whose gate requires REVIEW, in parallel with qa.
 model: claude-sonnet-5
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit

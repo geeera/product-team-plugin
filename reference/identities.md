@@ -3,7 +3,7 @@
 Out of the box the agents act as the owner's GitHub account (**same-account mode**). That works, but two things
 only hold by convention:
 
-- a verdict in the merge gate (`QA:`, `REVIEW:`, `SECURITY:`) is a comment by the same account that wrote the code,
+- a verdict in the merge gate (`QA:`, `REVIEW:`, `LIGHT:`, `SECURITY:`) is a comment by the same account that wrote the code,
   so the gate cannot tell a reviewer's approval from a developer approving itself;
 - an owner command (`/approve`, `/go`, …) is a comment by the owner's account, so an agent could write one — or
   edit an old comment of the owner's into one: GitHub keeps the original author on an edited comment.

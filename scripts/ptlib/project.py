@@ -287,23 +287,34 @@ def security_paths_from_text(text: str) -> list:
     required on top of the plugin's built-in rules. [] when absent. The gate reads it from the PR's base branch, so a
     PR cannot drop its own requirement. ValueError when it is set but cannot be read (a second key, an empty list,
     an unsupported glob): guessing would drop a required review."""
+    return _top_level_globs(text, "security_paths", "apps/runner/templates/**")
+
+
+def light_paths_from_text(text: str) -> list:
+    """The top-level `light_paths:` globs of a project.yml given as text: where a change may live that the light gate
+    (`lightgate`) lets merge with one review. [] when absent: the light gate is off. Read from the PR's base branch.
+    ValueError as for `security_paths`; the caller then keeps the full gate."""
+    return _top_level_globs(text, "light_paths", "libs/web/pages/**")
+
+
+def _top_level_globs(text: str, key: str, example: str) -> list:
     from . import review  # glob syntax lives with the matcher
 
     lines = (text or "").splitlines()
-    starts = [i for i, line in enumerate(lines) if re.match(r"^security_paths:", line)]
+    starts = [i for i, line in enumerate(lines) if re.match(rf"^{key}:", line)]
     if not starts:
         return []
     if len(starts) > 1:
-        raise ValueError("project.yml has more than one top-level `security_paths:` key; keep one")
-    inline = re.match(r"^security_paths:[ \t]*(.*)$", lines[starts[0]]).group(1)
-    paths = _glob_list(inline, lines[starts[0] + 1:], "security_paths")
-    if not paths and _split_outside_quotes(inline, "security_paths")[0].replace(" ", "") == "[]":
+        raise ValueError(f"project.yml has more than one top-level `{key}:` key; keep one")
+    inline = re.match(rf"^{key}:[ \t]*(.*)$", lines[starts[0]]).group(1)
+    paths = _glob_list(inline, lines[starts[0] + 1:], key)
+    if not paths and _split_outside_quotes(inline, key)[0].replace(" ", "") == "[]":
         return []
     if not paths:
-        raise ValueError("security_paths is set but empty or unreadable; list globs such as "
-                         "[\"apps/runner/templates/**\"] or remove the key")
+        raise ValueError(f"{key} is set but empty or unreadable; list globs such as "
+                         f"[\"{example}\"] or remove the key")
     for path in paths:
-        review.glob_regex(path, "security_paths")  # raises for syntax the matcher does not support
+        review.glob_regex(path, key)  # raises for syntax the matcher does not support
     return paths
 
 

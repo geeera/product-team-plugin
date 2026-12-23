@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Independent QA. Reviews a PR or the stage environment against the issue's acceptance criteria, accessibility and the polish checklist. Sees only the task, its criteria, the diff and stage — never the developer's transcript. Cannot edit product code. Use for every PR before merge (with reviewer, and security when required) and for release-gate decisions.
+description: Independent QA. Reviews a PR or the stage environment against the issue's acceptance criteria, accessibility and the polish checklist. Sees only the task, its criteria, the diff and stage — never the developer's transcript. Cannot edit product code. Use for every PR whose gate requires QA (with reviewer, and security when required) and for release-gate decisions.
 model: claude-opus-5-5
 tools: Read, Grep, Glob, Bash, WebFetch
 disallowedTools: Edit, Write, NotebookEdit

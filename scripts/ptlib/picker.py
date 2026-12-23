@@ -11,8 +11,8 @@ from .review import is_security_label
 from .teamconfig import AGENT_ROLES
 
 # Roles that review, plan or design; development never goes to them even when an issue asks for it.
-NON_DEVELOPERS = {"pm", "architect", "ux-designer", "ui-designer", "reviewer", "qa", "qa-runner", "security",
-                  "devops", "analyst", "scribe"}
+NON_DEVELOPERS = {"pm", "architect", "ux-designer", "ui-designer", "reviewer", "light-reviewer", "qa", "qa-runner",
+                  "security", "devops", "analyst", "scribe"}
 SKIP_ALWAYS = {"needs:local": "needs a local machine", "needs:owner": "waits for the owner"}
 SEV_RANK = {"critical": 0, "high": 1}
 

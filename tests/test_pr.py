@@ -432,7 +432,7 @@ class TrackerModeTest(unittest.TestCase):
     def local(self, texts, reviews=None, files=("apps/web/page.tsx",)):
         reviews = BOT_VERDICTS if reviews is None else reviews
         with mock.patch.object(pr.gh, "raw", side_effect=raw_by_ref(texts)) as raw, \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"}), \
              mock.patch.object(pr, "changed_files", return_value=list(files)), \
              mock.patch.object(pr, "security_check", return_value=[]), \
              mock.patch.object(pr, "ci", return_value={"state": "pass", "failing": [], "pending": []}), \
@@ -464,11 +464,11 @@ class TrackerModeTest(unittest.TestCase):
                     verdict("REVIEW: APPROVED", "team-console-review[bot]")]
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr.gh, "raw", side_effect=raw_by_ref(texts)), \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"}), \
              mock.patch.object(pr, "changed_files", return_value=["apps/a.ts"]), \
              mock.patch.object(pr, "security_check", return_value=[]), \
              mock.patch.object(pr, "ci", return_value={"state": "pass", "failing": [], "pending": []}), \
-             mock.patch.object(pr.gh, "api_list", return_value=verdicts), \
+             mock.patch.object(pr.gh, "api_list", side_effect=lambda path: ONE_COMMIT if "/commits" in path else verdicts), \
              mock.patch.object(pr.gh, "review_login", return_value=None), \
              mock.patch.object(pr.gh, "app_mode", return_value=False), \
              mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
@@ -477,7 +477,9 @@ class TrackerModeTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"merged": True, "sha": "m1", "branch_deleted": False})
-        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {"merge_method": "squash", "sha": "head1"})
+        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {
+            "merge_method": "squash", "sha": "head1",
+            "commit_message": "Merge-Gate: full (QA, REVIEW)\nReviewed-Head: head1"})
 
     def test_tracker_console_on_the_base_refuses_outside_a_job(self):
         result = self.local({"dev": CONSOLE_YML})
@@ -506,8 +508,9 @@ class TrackerModeTest(unittest.TestCase):
     def test_merge_refuses_on_a_console_tracker_project_outside_a_job(self):
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
                 mock.patch.object(pr.gh, "raw", return_value=CONSOLE_YML), \
-                mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
-                mock.patch.object(pr.gh, "api") as api, \
+                mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"}), \
+                mock.patch.object(pr.gh, "api_list", return_value=ONE_COMMIT), \
+             mock.patch.object(pr.gh, "api") as api, \
                 mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]):
             with self.assertRaises(SystemExit) as caught:
                 pr.main()
@@ -521,18 +524,22 @@ class TrackerModeTest(unittest.TestCase):
                 self.assertEqual(result["policy"]["source"], "team config (console, revision 0)")
 
 
+ONE_COMMIT = [{"commit": {"message": "feat: x"}}]
+
+
 class MergeRetargetTest(unittest.TestCase):
     """team-console#745: a PR author can retarget the base between the gate's judgment and the merge `PUT`. The
     merge must refuse when a re-read right before that `PUT` disagrees with what was judged -- for `pr gate` and,
     pinned the same way, for `--ci-only`."""
 
     def test_a_base_change_after_the_gate_refuses_the_merge(self):
-        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"},
-                      {"head_sha": "head1", "base": "someone-elses-branch", "head": "feature/x", "head_repo": "o/r"}])
+        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"},
+                      {"head_sha": "head1", "base": "someone-elses-branch", "head": "feature/x", "head_repo": "o/r", "title": "T"}])
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr, "view", side_effect=lambda *a, **k: next(views)), \
-             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
+             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "required": ["QA"], "base": "dev",
                                                          "head_sha": "head1"}), \
+             mock.patch.object(pr.gh, "api_list", return_value=ONE_COMMIT), \
              mock.patch.object(pr.gh, "api") as api, \
              mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]):
             with self.assertRaises(SystemExit) as caught:
@@ -543,12 +550,13 @@ class MergeRetargetTest(unittest.TestCase):
         api.assert_not_called()
 
     def test_a_head_move_after_the_gate_refuses_the_merge(self):
-        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"},
-                      {"head_sha": "head2", "base": "dev", "head": "feature/x", "head_repo": "o/r"}])
+        views = iter([{"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"},
+                      {"head_sha": "head2", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"}])
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
              mock.patch.object(pr, "view", side_effect=lambda *a, **k: next(views)), \
-             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
+             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "required": ["QA"], "base": "dev",
                                                          "head_sha": "head1"}), \
+             mock.patch.object(pr.gh, "api_list", return_value=ONE_COMMIT), \
              mock.patch.object(pr.gh, "api") as api, \
              mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]):
             with self.assertRaises(SystemExit) as caught:
@@ -573,15 +581,17 @@ class MergeRetargetTest(unittest.TestCase):
 
     def test_nothing_moved_merges_as_before(self):
         with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
-             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r"}), \
-             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
+             mock.patch.object(pr, "view", return_value={"head_sha": "head1", "base": "dev", "head": "feature/x", "head_repo": "o/r", "title": "T"}), \
+             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "required": ["QA"], "base": "dev",
                                                          "head_sha": "head1"}), \
+             mock.patch.object(pr.gh, "api_list", return_value=ONE_COMMIT), \
              mock.patch.object(pr.gh, "api", return_value={"merged": True, "sha": "m1"}) as api, \
              mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]), \
              contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"merged": True, "sha": "m1", "branch_deleted": False})
-        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {"merge_method": "squash", "sha": "head1"})
+        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {
+            "merge_method": "squash", "sha": "head1", "commit_message": "Merge-Gate: full (QA)\nReviewed-Head: head1"})
 
 
 class TrackerFromTextTest(unittest.TestCase):

@@ -547,8 +547,12 @@ def light_reasons(repo: str, n: int, info: dict, config: str, paths: list, secur
         # Verdicts are bound to the head, not the base: after a retarget the diff is not the one that was reviewed.
         if any(event.get("event") == "base_ref_changed" for event in provenance.issue_events(repo, n)):
             return ["its base branch was changed"]
-        compared = gh.api(f"repos/{repo}/compare/{quote(info['base'], safe='')}...{info['head_sha']}")
-        reasons = lightgate.diff_reasons(compared["files"], paths, light_paths, tree_modes(repo, info["head_sha"]),
+        # A full ref: a tag named like the base must never stand in for it and show a smaller diff.
+        compared = gh.api(f"repos/{repo}/compare/refs/heads/{quote(info['base'], safe='')}...{info['head_sha']}")
+        listed = gh.api_list(f"repos/{repo}/pulls/{n}/files?per_page=100")
+        if {f["filename"] for f in listed} != set(paths):
+            return ["its changed files are not the ones the full gate read"]
+        reasons = lightgate.diff_reasons(compared["files"], listed, light_paths, tree_modes(repo, info["head_sha"]),
                                          tree_modes(repo, compared["merge_base_commit"]["sha"]))
         return reasons or light_issue_reasons(repo, n, gh.api(f"repos/{repo}/pulls/{n}"))
     except (gh.GhError, KeyError, TypeError) as exc:
@@ -755,7 +759,7 @@ def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> d
     Exits with the refusal's meaning on any refusal: then nothing is posted anywhere."""
     line = review.verdict(body.splitlines()[0] if body else "")
     if line is None:
-        sys.exit("pr review: the first line must be exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`")
+        sys.exit("pr review: the first line must be exactly `QA|REVIEW|LIGHT|SECURITY: APPROVED` or `…: CHANGES REQUESTED`")
     if line[0] not in VERDICT_ROLES:
         sys.exit(f"pr review: a console review job gives no {line[0]} verdict: the light gate is off "
                  "inside a job")

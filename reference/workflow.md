@@ -121,11 +121,12 @@ anything the script cannot read or does not recognise is the full gate. `light.r
   characters per changed line.
 - **Files**: regular files, only added or modified, ending in `.ts`, `.tsx`, `.html`, `.css`, `.scss` or `.md`. A path
   with a word such as `config`, `ci`, `hook`, `script`, `shared`, `ui-kit`, `contract`, `fixture`, `api`, `route`,
-  `service`, `migration`, `agent`, `e2e`, `main` or `index` is excluded (the full list: `EXCLUDED_WORDS` in
+  `service`, `migration`, `auth`, `account`, `payment`, `delete`, `agent`, `e2e`, `main` or `index` is excluded (the full list: `EXCLUDED_WORDS` in
   `scripts/ptlib/lightgate.py`). A test file may gain lines, not lose any.
 - **Content**: no changed line, added or removed, touches access, identity, secrets, money, network calls, URLs, HTML or
-  code injection, environment or storage, lint or test suppressions, or has invisible characters. In a style sheet the
-  first four are only class names and are not checked.
+  code injection, environment or storage, lint or test suppressions, or has invisible characters. In a style sheet
+  the access, identity, secret, money, environment and storage words are only class names or properties and are not
+  checked, but any backslash escape is refused.
 
 `LIGHT` never stands in for `SECURITY` and counts for nothing on a PR that does not qualify; a PR that already has every
 verdict of the full gate passes that one. `LIGHT: CHANGES REQUESTED` blocks both gates on that commit, and from the next

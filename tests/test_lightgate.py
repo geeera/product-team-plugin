@@ -34,10 +34,10 @@ def changed(path=PAGE, added=("const gap = 2;",), removed=("const gap = 1;",), s
                  "patch": patch}, **extra)
 
 
-def reasons(*files, paths=None, light_paths=None, head=None, base=None):
+def reasons(*files, listed=None, light_paths=None, head=None, base=None):
     names = [f["filename"] for f in files]
     return lightgate.diff_reasons(
-        list(files), names if paths is None else paths, light_paths or LIGHT_PATHS,
+        list(files), list(files) if listed is None else listed, light_paths or LIGHT_PATHS,
         {n: "100644" for n in names} if head is None else head,
         {f["filename"]: "100644" for f in files if f["status"] != "added"} if base is None else base)
 
@@ -95,8 +95,11 @@ class DiffTest(unittest.TestCase):
         self.assertEqual(reasons(f), [])
 
     def test_the_two_file_lists_must_agree(self):
-        self.assert_full(reasons(changed(), paths=[PAGE, "libs/web/auth.ts"]), "lists of changed files differ")
-        self.assert_full(reasons(changed(), paths=[]), "lists of changed files differ")
+        mine = changed(sha="1")
+        for listed in ([], [mine, changed(STYLE)], [dict(mine, sha="2")], [dict(mine, additions=40)],
+                       [dict(mine, status="added")]):
+            with self.subTest(listed=listed):
+                self.assert_full(reasons(mine, listed=listed), "lists of changed files differ")
         self.assert_full(reasons(), "lists no files")
 
     def test_a_test_may_gain_lines_not_lose_them(self):
@@ -113,12 +116,15 @@ class DiffTest(unittest.TestCase):
             "secret": ["const apiKey = x;", "accessToken = 1", "document.cookie", "password: string;"],
             "money or personal data": ["const price = 5;", "this.budget = 0;", "email: string;"],
             "network or navigation": ["fetch(path)", "const u = 'https://evil.example';", "const u = '//evil.example';",
+                                      "<button formaction=x>", "<video poster=x>", "<a ping=x>", "<form action",
                                       "new WebSocket(x)", "<img src=x>", "<a [href]=\"x\">", "location = x"],
             "markup or style injection": ["<p [innerHTML]=\"x\"></p>", "el.nativeElement.remove()",
-                                          "<button onclick=\"x\">", "this.bypassSecurityTrustHtml(x)"],
+                                          "<button onclick=\"x\">", "<svg onload=x>", "<b onclick", "&#106;ava", "&colon;", "this.bypassSecurityTrustHtml(x)"],
             "code execution": ["eval(x)", "new Function(x)", "await import(name)", "import x from './a?raw';",
-                               "const s = '\\u0061';", "a.__proto__ = b"],
-            "environment, storage or globals": ["localStorage.clear()", "window[name]()", "globalThis[x]",
+                               "const s = '\\u0061';", "a.__proto__ = b", "atob(x)", "obj['constr' + x]", "setTimeout('x')",
+                               "import './side-effect';", "const s = '\\75 rl';"],
+            "environment, storage or globals": ["localStorage.clear()", "window[name]()", "globalThis[x]", "top[x](y)",
+                                                "parent?.x", "opener.x", "const w = top;",
                                                 "import.meta.env.X"],
             "suppression": ["// eslint-disable-next-line", "// @ts-expect-error", "it.skip('x')", "it.only('x')",
                             "xit('x')", "x as any", "// istanbul ignore next"],
@@ -131,11 +137,12 @@ class DiffTest(unittest.TestCase):
 
     def test_styles_cannot_load_or_run_anything(self):
         for line in ("a { background: url(x); }", "@import 'x';", "a { width: expression(x); }",
+                     "a { background: \\75 rl(x); }",
                      "a { background: image-set('https://evil.example/x' 1x); }"):
             with self.subTest(line=line):
-                self.assert_full(reasons(changed(STYLE, [line], [])), "a changed line touches")
+                self.assert_full(reasons(changed(STYLE, [line], [])), "a changed line ")
         # Class names and `visibility` are not access logic in a style sheet.
-        self.assertEqual(reasons(changed(STYLE, [".budget-owner { visibility: hidden; }"], [])), [])
+        self.assertEqual(reasons(changed(STYLE, [".budget-owner { visibility: hidden; align-self: end; top: 0; }"], [])), [])
 
     def test_characters(self):
         self.assert_full(reasons(changed(added=["const \u0441ount = 1;"])), "outside ASCII")  # Cyrillic es
@@ -188,9 +195,11 @@ class PathTest(unittest.TestCase):
     def test_words_are_found_in_any_case_number_and_position(self):
         for path in ("libs/web/useAuthHooks.ts", "libs/web/APIClient.ts", "libs/web/Shared/x.ts", "libs/web/policies.md",
                      "libs/web/app-providers.ts", "libs/web/dbQuery.ts", "libs/web/card.d.ts", "libs/web/index.ts",
-                     "libs/web/repositories/x.ts", "libs/web/proxies.ts", "libs/web/libraryConfig.ts"):
+                     "libs/web/repositories/x.ts", "libs/web/proxies.ts", "libs/web/libraryConfig.ts",
+                     "libs/web/pages/userAuthForm.component.ts", "libs/web/adminPanel.component.ts",
+                     "libs/web/deleteAccount.component.ts", "docs/GEMINI.md", "docs/copilot-instructions.md"):
             with self.subTest(path=path):
-                self.assertTrue(lightgate.path_reason(path, ["**"]) or review.security_reasons([path]))
+                self.assertTrue(lightgate.path_reason(path, ["**"]))
 
     def test_paths_that_are_not_plain(self):
         for path in ("libs/web/.hidden.ts", "libs/web/../x.ts", "libs/web/c\u0430rd.ts", "libs/web/a\nb.ts",
@@ -238,6 +247,7 @@ class FakeGitHub:
         self.events = {5: [], 9: []}
         self.reviews = [verdict("LIGHT: APPROVED", BOT, HEAD)]
         self.config = CONFIG
+        self.compared = None  # what the comparison shows when it is not what the PR lists
         self.truncated = False
         self.unreadable = ""
         self.modes = {}
@@ -256,8 +266,8 @@ class FakeGitHub:
             return copy.deepcopy(self.pull)
         if path.startswith("issues/"):
             return self.issues[int(path.split("/")[1])]
-        if path == f"compare/dev...{self.pull['head']['sha']}":
-            return {"files": self.files, "merge_base_commit": {"sha": MERGE_BASE}}
+        if path == f"compare/refs/heads/dev...{self.pull['head']['sha']}":
+            return {"files": self.files if self.compared is None else self.compared, "merge_base_commit": {"sha": MERGE_BASE}}
         if path.startswith("git/trees/"):
             head = path != f"git/trees/{MERGE_BASE}?recursive=1"
             tree = [{"path": f["filename"], "mode": self.modes.get(f["filename"], "100644") if head else "100644"}
@@ -418,6 +428,11 @@ class LightGateTest(GateCase):
         self.gh.unreadable, self.gh.truncated = "", True
         self.assert_full("not listed in full")
 
+    def test_a_comparison_that_is_not_the_pull_requests_diff(self):
+        self.gh.files = [changed(added=["const a = 1;"] * 30)]
+        self.gh.compared = [changed()]  # what a tag named `dev` close to the head would have shown
+        self.assert_full("lists of changed files differ")
+
     def test_a_symlink_the_comparison_shows_as_a_plain_file(self):
         self.gh.modes = {PAGE: "120000"}
         self.assert_full("not a regular file")
@@ -451,7 +466,7 @@ class LightGateTest(GateCase):
 
     def test_the_diff_is_read_at_the_exact_head(self):
         self.gate()
-        self.assertIn(f"repos/o/r/compare/dev...{HEAD}", self.gh.read)
+        self.assertIn(f"repos/o/r/compare/refs/heads/dev...{HEAD}", self.gh.read)
         self.assertIn(f"repos/o/r/git/trees/{HEAD}?recursive=1", self.gh.read)
 
     def test_follow_ups_of_a_light_verdict_are_filed(self):

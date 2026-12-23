@@ -43,6 +43,9 @@ EXCLUDED_WORDS = frozenset("""
     api server backend route router routing endpoint handler controller middleware interceptor provider proxy gateway
     service runner daemon job queue cron scheduler lambda function
     db database sql migration repo repository orm
+    auth oauth sso login logout signin signup session account admin permission role access member owner tenant security
+    secret password credential policy payment billing checkout invoice subscription wallet price delete deletion remove
+    upload webhook instruction claude gemini copilot cursor
     agent skill prompt template command mcp reference adr
     budget money cost push dispatch store e2e renderer gate guard main index bootstrap entry polyfill
 """.split())
@@ -62,20 +65,28 @@ _TRIPWIRES = tuple((name, re.compile(pattern, re.IGNORECASE)) for name, pattern 
                                r"\bcost|subscription|checkout|wallet|\bemail|phone|\bpii\b|gdpr"),
     ("network or navigation", r"[a-z][a-z0-9+.-]*://|[\"'`(=]\s*//|\bfetch\b|XMLHttpRequest|HttpClient|\bhttps?\b|"
                               r"WebSocket|EventSource|sendBeacon|postMessage|javascript:|\bdata:|\blocation\b|"
-                              r"window\s*\.\s*open|routerLink|\bhref\b|\bsrc\b|\bsrcset\b|\baction="),
+                              r"window\s*\.\s*open|routerLink|\bhref\b|\bsrc\b|\bsrcset\b|\bposter\b|\bping\b|"
+                              r"\bformaction\b|\baction\s*(?:=|$)|\bbackground\s*="),
     ("markup or style injection", r"innerHTML|outerHTML|insertAdjacent|srcdoc|bypassSecurity|DomSanitizer|ElementRef|"
                                   r"nativeElement|Renderer2|<\s*/?\s*(?:script|iframe|object|embed|base|meta|link|"
-                                  r"form|style)\b|\bon[a-z]+\s*=\s*[\"']|url\s*\(|@import|expression\s*\("),
+                                  r"form|style)\b|\bon[a-z]{3,}\s*(?:=|$)|url\s*\(|@import|expression\s*\(|"
+                                  r"&#|&[a-z][a-z0-9]*;"),
     ("code execution", r"\beval\b|\bFunction\s*\(|\bconstructor\s*\[|child_process|\bexec|spawn|node:|\brequire\b|"
-                       r"\bimport\s*\(|\?(?:raw|url|inline)\b|\\u|\\x|\bprocess\b|__proto__|\bprototype\b|\bReflect\b"),
+                       r"\bimport\s*\(|\?(?:raw|url|inline)\b|\\u|\\x|\\[0-9a-f]|\bprocess\b|__proto__|"
+                       r"\bprototype\b|\bReflect\b|"
+                       r"\bimport\s*[\"'`]|[\w)\]]\s*\[\s*[\"'`]|\bset(?:Timeout|Interval)\s*\(\s*[\"'`]|"
+                       r"\batob\b|\bbtoa\b"),
     ("environment, storage or globals", r"\benv\b|localStorage|sessionStorage|indexedDB|\bcaches\b|clipboard|"
-                                        r"\bglobalThis\b|\bwindow\b|\bself\b|\bdocument\b|navigator|serviceWorker"),
+                                        r"\bglobalThis\b|\bwindow\b|\bself\b|\bdocument\b|navigator|serviceWorker|"
+                                        r"\bopener\b|\bframes\b|\b(?:top|parent)\s*(?:\?\.|[.\[])|[=(,]\s*(?:top|parent)\b"),
     ("suppression", r"eslint|prettier-ignore|stylelint|@ts-|\bnoqa\b|istanbul|\bc8\b|v8 ignore|"
                     r"\.\s*(?:only|skip|todo|fixme|fails)\b|\bx(?:it|describe|test)\b|\bf(?:it|describe)\b|"
                     r"\bas\s+(?:any|never|unknown)\b|:\s*any\b|<any>"),
 ))
-# A style sheet decides no access and holds no secret; these words are only class names and `visibility` there.
-_LOGIC_ONLY = frozenset({"access or identity", "secret", "money or personal data"})
+# A style sheet decides no access and holds no secret; there these words are only class names and properties
+# (`visibility`, `align-self`).
+_LOGIC_ONLY = frozenset({"access or identity", "secret", "money or personal data",
+                         "environment, storage or globals"})
 _HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
@@ -149,6 +160,8 @@ def line_reason(path: str, line: str) -> str:
         return f"{path}: a changed line has invisible or control characters"
     if _CODE.search(path) and not line.translate(_PUNCTUATION).isascii():
         return f"{path}: a changed line has characters outside ASCII"
+    if _STYLE.search(path) and "\\" in line:  # `\75 rl(` is `url(`: an escape hides what the tripwires look for
+        return f"{path}: a changed line has an escape"
     for name, pattern in _TRIPWIRES:
         if name in _LOGIC_ONLY and _STYLE.search(path):
             continue
@@ -157,16 +170,17 @@ def line_reason(path: str, line: str) -> str:
     return ""
 
 
-def diff_reasons(files: List[dict], paths: Iterable[str], light_paths: List[str], head_modes: Dict[str, str],
+def diff_reasons(files: List[dict], listed: List[dict], light_paths: List[str], head_modes: Dict[str, str],
                  base_modes: Dict[str, str]) -> List[str]:
-    """Why the diff does not qualify. `files`: GitHub's comparison with the exact head; `paths`: what the full gate
-    read for the same PR; the modes: path → git mode in the trees of the head and of the merge base."""
+    """Why the diff does not qualify. `files`: GitHub's comparison with the exact head; `listed`: the PR's own
+    file list, which must describe the same change; the modes: path → git mode in the trees of the head and of the merge
+    base."""
     if not files:
         return ["the comparison lists no files"]
     if len(files) > MAX_FILES:
         return [f"{len(files)} files changed, over {MAX_FILES}"]
     names = [f.get("filename") or "" for f in files]
-    if len(set(names)) != len(names) or set(names) != set(paths):
+    if len(set(names)) != len(names) or sorted(map(_identity, files)) != sorted(map(_identity, listed)):
         return ["GitHub's two lists of changed files differ"]
     reasons: List[str] = []
     lines = chars = 0
@@ -201,6 +215,11 @@ def diff_reasons(files: List[dict], paths: Iterable[str], light_paths: List[str]
     if chars > MAX_PATCH_CHARS:
         reasons.append(f"the patch has {chars} characters, over {MAX_PATCH_CHARS}")
     return reasons
+
+
+def _identity(f: dict) -> Tuple[str, ...]:
+    """What names one file's change in either of GitHub's lists: path, status, counts and the new content's blob."""
+    return tuple(str(f.get(key)) for key in ("filename", "status", "additions", "deletions", "sha"))
 
 
 def label_reasons(pr_labels: Iterable[str], issue_labels: Iterable[str], issue_history: Iterable[str]) -> List[str]:

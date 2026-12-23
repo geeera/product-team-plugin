@@ -21,7 +21,7 @@ class PluginSecurityPathsTest(unittest.TestCase):
             return pr.security_check("geeera/product-team-plugin", 66, paths=list(paths), config=CONFIG)
 
     def test_the_gate_and_identity_helpers_require_security_by_path(self):
-        for path in ("scripts/pr", "scripts/ptlib/review.py", "scripts/ptlib/provenance.py", "scripts/ptlib/gh.py",
+        for path in ("scripts/pr", "scripts/ptlib/review.py", "scripts/ptlib/lightgate.py", "scripts/ptlib/provenance.py", "scripts/ptlib/gh.py",
                      "scripts/ptlib/ghapp.py", "scripts/ptlib/project.py", "scripts/ptlib/teamconfig.py",
                      "scripts/ptlib/console.py", "scripts/ptlib/checks.py", "scripts/ptlib/transport.py",
                      "scripts/vendor", "scripts/ptlib/vendoring.py", "reference/qa-checklists.md"):

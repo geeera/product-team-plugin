@@ -18,6 +18,8 @@ feature/<issue>-<slug> ──PR──▶ dev ──cut 2 days before demo──�
   `SECURITY: APPROVED` from `security` whenever `scripts/pr security-check` finds auth, data, payment, upload,
   secret, dependency or CI changes, a path in the project's `security_paths`, or an item the PR names is labelled
   `security` (or cannot be read: it fails closed).
+  A small, low-risk change needs one `LIGHT: APPROVED` from `light-reviewer` instead of QA and REVIEW when the
+  script finds it qualifies ([Light gate](#light-gate-one-review-for-a-small-low-risk-change)).
   Every verdict must be on the current head commit. The orchestrator merges (squash) and moves the issue
   `status:qa` → `status:done`; the developer who wrote it never does. Branch operations (stage cut, release,
   back-merges) and the self-update PR merge with `--ci-only`.
@@ -97,8 +99,41 @@ review:
   (unsupported glob, empty block list, a second key), makes SECURITY required with the reason (fails closed).
 - `max_rework_rounds` is **guidance for the orchestrator** (`slot-qa`, `slot-dev`), **not enforced by the gate**:
   `pr gate` only reports it under `policy`; it never passes or fails a PR because of it.
-- `pr gate` explains itself: `why` says for each of QA, REVIEW and SECURITY whether it is required and why;
+- `pr gate` explains itself: `why` says for each of QA, REVIEW and SECURITY (and LIGHT on a light PR) whether it is required and why;
   `policy` shows the rule in force. Start only the reviewers the gate requires.
+
+### Light gate: one review for a small, low-risk change
+
+`pr gate` answers `gate: light` and requires one `LIGHT` verdict instead of `QA` and `REVIEW` only when every condition
+below holds. The script checks them again on every run, `pr merge` included. Nobody can declare a change light, and
+anything the script cannot read or does not recognise is the full gate. `light.reasons` says why a PR does not qualify.
+
+- **Project**: `light_paths` in `project.yml` on the PR's base branch lists where a light change may live. Without the
+  key the light gate is off. It is off inside a console job too, until the console's gate has the same rule.
+- **Pull request**: base `dev`, never retargeted; head in this repository; not a draft; a reviewer identity is
+  configured; the `review:` policy asks for both QA and REVIEW; no reviewer ever requested changes on it.
+- **SECURITY first**: `pr security-check` is unchanged. Any reason it gives means QA, REVIEW and SECURITY. That
+  includes a PR the team app opened itself, whose issue link has no trusted source outside a console job.
+- **Issue**: exactly one linked issue, labelled `tier:light`. It never had another tier, `tier-up`, `review-failed`,
+  `complexity:high`, `in-production`, `release-blocker`, `ux-blocker`, `foundation` or `security`.
+- **Size**: at most 5 files and 80 changed lines (added plus removed, tests included), 8,000 characters of patch, 300
+  characters per changed line.
+- **Files**: regular files, only added or modified, ending in `.ts`, `.tsx`, `.html`, `.css`, `.scss` or `.md`. A path
+  with a word such as `config`, `ci`, `hook`, `script`, `shared`, `ui-kit`, `contract`, `fixture`, `api`, `route`,
+  `service`, `migration`, `agent`, `e2e`, `main` or `index` is excluded (the full list: `EXCLUDED_WORDS` in
+  `scripts/ptlib/lightgate.py`). A test file may gain lines, not lose any.
+- **Content**: no changed line, added or removed, touches access, identity, secrets, money, network calls, URLs, HTML or
+  code injection, environment or storage, lint or test suppressions, or has invisible characters. In a style sheet the
+  first four are only class names and are not checked.
+
+`LIGHT` never stands in for `SECURITY` and counts for nothing on a PR that does not qualify; a PR that already has every
+verdict of the full gate passes that one. `LIGHT: CHANGES REQUESTED` blocks both gates on that commit, and from the next
+commit on the PR stays on the full gate. A commit that grows the change past a limit loses the light verdict like any
+new commit, and the full gate applies.
+
+A light PR merges with `squash` only. The commit `pr merge` writes ends with `Merge-Gate: light` or `Merge-Gate: full`,
+the verdicts required and the head reviewed. Anyone who may merge could write such a line, so it is a record for people
+and no check reads it.
 
 **Review triage.** Only three things block a merge: a **real bug** (the change does something wrong for a user
 or for data), a **real vulnerability**, or an **acceptance criterion that is not met**. Everything else — naming,

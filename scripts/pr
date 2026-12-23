@@ -7,7 +7,7 @@
   pr diff N            the unified diff (for review)
   pr review N --commit SHA (--body B | --body-file F)
                        a review comment bound to the commit that was reviewed (take SHA from `pr view` before
-                       reviewing). First line exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`.
+                       reviewing). First line exactly `QA|REVIEW|LIGHT|SECURITY: APPROVED` or `…: CHANGES REQUESTED`.
                        In a console `review` job also the verdict row (team-console#1105): the verdict must be the
                        job's target and role (`JobDto.review`), the runner signs it (`/ops/sign-verdict` on
                        TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`), then the GitHub review is
@@ -44,7 +44,11 @@
                        `gate_source: console` it is the gate (same keys, verdict rows instead of GitHub reviews);
                        with `github` (the default) it is a shadow — `gate-shadow: agree|mismatch(<keys>)` on stderr
                        and in `gate_shadow`, a `notice` on the job's run log, and a mismatch never passes. A console
-                       gate it cannot read passes nothing; a project still on GitHub Issues keeps the GitHub gate
+                       gate it cannot read passes nothing; a project still on GitHub Issues keeps the GitHub gate.
+                       Outside a job a small, low-risk PR needs one `LIGHT` verdict instead of QA and REVIEW (#87):
+                       `gate` is `light` or `full`, `light` says whether the PR qualifies and why not. Only the
+                       script decides that, from the diff, the linked issue and `light_paths` of project.yml on the
+                       base branch (reference/workflow.md → Light gate); every doubt is the full gate
   pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]
                        ask the team console for one `review` job per role on PR N (`POST …/prs/N/reviews`, #612),
                        each bound to the head SHA the console holds; the orchestrator job only. A repeat while those
@@ -62,6 +66,8 @@
                        refuses unless the gate passes (the console's with `gate_source: console`), and unless the
                        base and head are still the ones it judged. `squash` for feature/fix/hotfix PRs, `merge` for the
                        stage cut, releases and back-merges (long-lived branches must keep shared history).
+                       The commit message ends with `Merge-Gate: light|full` (an audit record no check reads); a
+                       light PR merges with `squash` only.
                        `--ci-only` skips the verdicts and is only for those branch operations and the
                        `chore/product-team-*` self-update PR
   pr list [--base B] [--state open|closed|all]
@@ -99,7 +105,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, project, provenance, review, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, lightgate, project, provenance, review, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -488,6 +494,83 @@ def retarget_refusal(repo: str, n: int, judged_base: str, judged_head_sha: str) 
     return ""
 
 
+def tree_modes(repo: str, sha: str) -> dict:
+    """{path: git mode} of the whole tree at `sha`. GhError when GitHub does not list it in full."""
+    tree = gh.api(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if tree.get("truncated") is not False:
+        raise gh.GhError(f"the tree of {sha[:12]} is not listed in full")
+    return {entry["path"]: entry["mode"] for entry in tree["tree"]}
+
+
+def light_issue_reasons(repo: str, n: int, pr: dict) -> list:
+    """Why the linked issue keeps PR #n on the full gate. Asked only after `security_check` found nothing, so the
+    link records were trusted a moment ago; anything else now is a reason."""
+    recorder, why = link_recorder(repo, pr)
+    if recorder is None:
+        return [why]
+    comments = gh.api_list(f"repos/{repo}/issues/{n}/comments?per_page=100")
+    items, untrusted = recorded_items(comments, recorder, provenance.fetch(repo, n))
+    if untrusted or len(items) != 1:
+        return untrusted or [f"it is linked to {len(items)} issues, not one"]
+    issue = gh.api(f"repos/{repo}/issues/{items[0]}")
+    return lightgate.label_reasons([label["name"] for label in pr.get("labels") or []],
+                                   [label["name"] for label in issue.get("labels") or []],
+                                   provenance.labels_in_history(provenance.issue_events(repo, items[0])))
+
+
+def light_reasons(repo: str, n: int, info: dict, config: str, paths: list, security: list, roles: list,
+                  reviews: list, reviewers: list) -> list:
+    """Why PR #n does not qualify for the light gate (#87); [] only when every condition was read and holds. The
+    cheap conditions come first: a PR that fails one costs no further request."""
+    if security:
+        return ["SECURITY is required"]
+    try:
+        light_paths = project.light_paths_from_text(config)
+    except ValueError as exc:
+        return [f"project.yml on the base branch: {str(exc)[:200]}"]
+    if not light_paths:
+        return ["project.yml on the base branch sets no light_paths"]
+    if roles != ["QA", "REVIEW"]:
+        return ["the review policy does not ask for both QA and REVIEW"]
+    if not reviewers:
+        return ["no independent reviewer identity is configured"]
+    if info["base"] != lightgate.BASE:
+        return [f"its base is {info['base']}, not {lightgate.BASE}"]
+    if info.get("head_repo") != repo or info.get("draft") is not False:
+        return ["it is a draft or its head branch is not in this repository"]
+    refused_before = lightgate.refusal_reasons(reviews, reviewers)
+    if refused_before:
+        return refused_before
+    if len(set(paths)) > lightgate.MAX_FILES:
+        return [f"{len(set(paths))} files changed, over {lightgate.MAX_FILES}"]
+    try:
+        # Verdicts are bound to the head, not the base: after a retarget the diff is not the one that was reviewed.
+        if any(event.get("event") == "base_ref_changed" for event in provenance.issue_events(repo, n)):
+            return ["its base branch was changed"]
+        compared = gh.api(f"repos/{repo}/compare/{quote(info['base'], safe='')}...{info['head_sha']}")
+        reasons = lightgate.diff_reasons(compared["files"], paths, light_paths, tree_modes(repo, info["head_sha"]),
+                                         tree_modes(repo, compared["merge_base_commit"]["sha"]))
+        return reasons or light_issue_reasons(repo, n, gh.api(f"repos/{repo}/pulls/{n}"))
+    except (gh.GhError, KeyError, TypeError) as exc:
+        return [f"its diff or issue could not be read ({type(exc).__name__}: {str(exc)[:200]})"]
+
+
+def apply_light_gate(result: dict, reviews: list, head_sha: str, reviewers: list, reasons: list) -> dict:
+    """`result` of the full gate, judged by the LIGHT verdict instead when `reasons` is empty. A PR that already has
+    every verdict of the full gate stays on it."""
+    result["gate"], result["light"] = "full", {"qualifies": not reasons, "reasons": reasons[:10]}
+    if lightgate.refused_on(reviews, reviewers, head_sha):
+        result["passed"] = False
+        result["missing"].append(f"{lightgate.ROLE}: changes requested on this commit: push a fix, then the full gate "
+                                 "applies")
+    elif not reasons and not result["passed"]:
+        result.update(review.gate(reviews, head_sha, False, reviewers, [lightgate.ROLE]), gate="light")
+        covered = {"required": False, "why": f"light gate: the {lightgate.ROLE} verdict covers it"}
+        result["why"].update({"QA": covered, "REVIEW": covered, lightgate.ROLE: {
+            "required": True, "why": "light gate: small, low-risk change (reference/workflow.md → Light gate)"}})
+    return result
+
+
 def github_gate(repo: str, n: int) -> dict:
     """The GitHub-era gate: verdicts read from GitHub reviews. Inside a console job the policy is the console's
     `gates`, read first and failing closed (ADR 0009 T10). Outside a job it depends on `tracker:` in project.yml on
@@ -522,6 +605,9 @@ def github_gate(repo: str, n: int) -> dict:
         return refused(str(exc))
     result = review.gate(reviews, info["head_sha"], bool(reasons), logins, roles)
     result["why"] = why
+    if team is None:  # the console's gate has no light rule yet, and a mismatch with it never passes
+        apply_light_gate(result, reviews, info["head_sha"], logins, light_reasons(
+            repo, n, info, config, paths, reasons, roles, reviews, logins))
     result["base"], result["head_sha"] = info["base"], info["head_sha"]
     if team is None:
         result["policy"] = {k: policy[k] for k in ("configured", "qa", "reviewer", "code_paths", "max_rework_rounds")}
@@ -621,6 +707,29 @@ def follow_ups(repo: str, n: int) -> dict:
                 pr=n)
 
 
+MERGE_GATE_LINE = "Merge-Gate"
+_FORGED_GATE_LINE = re.compile(rf"^[^\w\n]*{MERGE_GATE_LINE}\b.*$\n?", re.IGNORECASE | re.MULTILINE)
+
+
+def merge_message(repo: str, n: int, result: dict, method: str, title: str) -> str:
+    """The merge commit's body: what GitHub would write (a squash lists the PR's commit messages), then which gate passed the PR. A
+    light commit carries no author text at all, so nothing in it can claim the full gate. For people and audits
+    only: whoever may merge may write such a line, so no check reads it."""
+    gate_name = result.get("gate", "full")
+    record = (f"{MERGE_GATE_LINE}: {gate_name} ({', '.join(result['required']) or 'CI only'})\n"
+              f"Reviewed-Head: {result['head_sha']}")
+    if gate_name == "light":
+        return record
+    if method != "squash":
+        return f"{title}\n\n{record}"
+    messages = [_FORGED_GATE_LINE.sub("", c["commit"]["message"]).strip() for c in gh.api_list(f"repos/{repo}/pulls/{n}/commits?per_page=100")]
+    if len(messages) == 1:
+        text = messages[0].partition("\n")[2].strip()  # its first line is the title's text
+    else:
+        text = "\n\n".join(f"* {message}" for message in messages)
+    return f"{text}\n\n{record}" if text else record
+
+
 VERDICT_ROLES = {"QA": "qa", "REVIEW": "reviewer", "SECURITY": "security"}
 VERDICT_VALUES = {"APPROVED": "approved", "CHANGES REQUESTED": "changes-requested"}
 
@@ -646,6 +755,8 @@ def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> d
     line = review.verdict(body.splitlines()[0] if body else "")
     if line is None:
         sys.exit("pr review: the first line must be exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`")
+    if line[0] not in VERDICT_ROLES:
+        sys.exit(f"pr review: a console review job gives no {line[0]} verdict: the light gate is for runs outside a job")
     role, value = VERDICT_ROLES[line[0]], VERDICT_VALUES[line[1]]
     if (target["pr"], target["head_sha"], target["role"]) != (n, commit, role):
         sys.exit(f"pr review: this job reviews PR #{target['pr']} at {target['head_sha']} as {target['role']}; "
@@ -1075,7 +1186,7 @@ def main() -> None:
                 state = ci(repo, info["head_sha"])
                 if state["state"] != "pass":
                     sys.exit(f"refusing to merge #{args.number}: CI is {state['state']} {state['failing'] or state['pending']}")
-                judged_base, judged_head_sha = info["base"], info["head_sha"]
+                judged_base, judged_head_sha, message = info["base"], info["head_sha"], {}
             else:
                 if info.get("head_repo") != repo:
                     sys.exit(f"refusing to merge #{args.number}: the head branch lives in "
@@ -1083,14 +1194,20 @@ def main() -> None:
                 result = gate(repo, args.number)
                 if not result["passed"]:
                     sys.exit(f"refusing to merge #{args.number}: " + "; ".join(result["missing"]))
+                if result.get("gate") == "light" and args.method != "squash":
+                    sys.exit(f"refusing to merge #{args.number}: a light PR merges with --method squash only")
                 judged_base, judged_head_sha = result["base"], result["head_sha"]
+                message = {"commit_message": merge_message(repo, args.number, result, args.method,
+                                                           info["title"])}
+                if result.get("gate") == "light":  # GitHub titles a one-commit squash by its commit, not the PR
+                    message["commit_title"] = f"{info['title']} (#{args.number})"
             # Pinned to the base and head the check above judged: a retarget between that judgment and this PUT
             # would land the PR on a branch nobody re-checked (team-console#745).
             refusal = retarget_refusal(repo, args.number, judged_base, judged_head_sha)
             if refusal:
                 sys.exit(f"refusing to merge #{args.number}: {refusal}")
             res = gh.api(f"repos/{repo}/pulls/{args.number}/merge", "PUT",
-                         {"merge_method": args.method, "sha": judged_head_sha})
+                         dict(message, merge_method=args.method, sha=judged_head_sha))
             deleted = False
             if args.delete_branch:
                 reason = branch_deletion_blocker(repo, args.number, info)

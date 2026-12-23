@@ -31,6 +31,9 @@ For each linked open PR, oldest first:
    - `qa` — acceptance, accessibility, polish (when `QA` is required);
    - `reviewer` — code quality against the project's conventions (when `REVIEW` is required; with
      `reviewer: code` a PR that changes no `code_paths` needs none);
+   - `light-reviewer` — instead of `qa` and `reviewer`, when `gate` is `light` and `LIGHT` is required (a small,
+     low-risk change; `reference/workflow.md` → Light gate). Only the script decides that: never start it on a PR
+     whose gate is `full`, and never ask for a change to be made light;
    - `security` — when `SECURITY` is required (`PR security-check <pr>` says `required: true`); then also
      `B label N +security`, so any rework of this issue stays off Fable.
 4. Verdicts — `PR gate <pr>` sums them up:
@@ -48,6 +51,8 @@ For each linked open PR, oldest first:
      a second one: `B label N +tier-up` — the rework then goes to the next tier's developer.
      Whoever does rework is always the `agent` of the issue's entry in `B next`, never a developer picked by hand. If the changes are small and the issue is P0/P1,
      dispatch the `agent` from the issue's `B next` entry now on the same branch, then one more round of the reviewers that asked.
+     After `LIGHT: CHANGES REQUESTED` nothing passes on that commit; from the next commit on the PR needs `qa` and
+     `reviewer`, as `PR gate` then says.
    - a required verdict missing (a reviewer failed) → run that reviewer again next slot; never merge around it.
 5. Findings the reviewer filed outside the PR's scope stay in the backlog with their severity.
 

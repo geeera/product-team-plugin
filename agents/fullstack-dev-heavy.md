@@ -37,7 +37,7 @@ explicit error handling, tests when the change warrants it.
 
 ## Limits
 - Never push to `dev`, `stage` or `main`. Never merge your own PR. Never change issue status to `done`.
-- Never post reviews or verdicts (`QA:`, `REVIEW:`, `SECURITY:`) — unless a separate review identity is set up
+- Never post reviews or verdicts (`QA:`, `REVIEW:`, `LIGHT:`, `SECURITY:`) — unless a separate review identity is set up
   (`reference/identities.md`), a verdict from you would count; the gate relies on you not doing it.
 - Never read, print or commit secret values; reference `secrets.NAME` only.
 - No new paid dependency or service. New runtime dependencies need a one-line justification in the PR.

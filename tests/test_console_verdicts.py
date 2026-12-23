@@ -250,14 +250,17 @@ class ReviewTest(SocketJobTestCase):
 def github(reviews, head=HEAD_57, base="dev", files=("apps/web/page.ts",), ci_state="pass", moved=None):
     """GitHub as the GitHub-era gate and the merge read it: PR 57 of acme/tc, `reviews` on it. `moved`: what a second
     `pr view` answers (a retarget between the gate and the merge PUT)."""
-    info = {"number": 57, "base": base, "head": "feature/tc-412-x", "head_sha": head, "head_repo": REPO}
+    info = {"number": 57, "base": base, "head": "feature/tc-412-x", "head_sha": head, "head_repo": REPO,
+            "title": "T"}
+    commits = [{"commit": {"message": "feat: x"}}]
     views = [info] + ([dict(info, **moved)] if moved else [])
     with mock.patch.object(pr, "view", side_effect=lambda *_: views.pop(0) if len(views) > 1 else views[0]) as view, \
             mock.patch.object(pr, "changed_files", return_value=list(files)), \
             mock.patch.object(pr, "security_check", return_value=[]), \
             mock.patch.object(pr, "ci", return_value={"state": ci_state, "failing": [], "pending": [],
                                                       "passing": ["build"]}), \
-            mock.patch.object(pr.gh, "api_list", return_value=reviews) as listed, \
+            mock.patch.object(pr.gh, "api_list",
+                              side_effect=lambda path: commits if "/commits" in path else reviews) as listed, \
             mock.patch.object(pr, "base_project_text", return_value=""), \
             mock.patch.object(pr.gh, "review_login", return_value=None), \
             mock.patch.object(pr.gh, "app_mode", return_value=False), \
@@ -423,7 +426,9 @@ class MergeTest(SocketJobTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(out["merged"], True)
         self.assertEqual([c.args for c in puts], [(f"repos/{REPO}/pulls/57/merge", "PUT",
-                                                   {"merge_method": "squash", "sha": HEAD_57})])
+                                                   {"merge_method": "squash", "sha": HEAD_57,
+                                                    "commit_message": "Merge-Gate: full (QA, REVIEW)\n"
+                                                                      f"Reviewed-Head: {HEAD_57}"})])
 
     def test_the_base_and_head_the_console_judged_are_pinned(self):
         for moved, words in (({"base": "main"}, "the base changed from 'dev' to 'main'"),

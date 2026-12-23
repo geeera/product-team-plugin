@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Optional, Tuple
 
-ROLES = ("QA", "REVIEW", "SECURITY")
+ROLES = ("QA", "REVIEW", "LIGHT", "SECURITY")  # LIGHT: the one combined review of the light gate (lightgate.py)
 SECURITY_LABEL = "security"  # an item carrying it needs SECURITY on every PR linked to it
 
 
@@ -14,7 +14,7 @@ def is_security_label(name: str) -> bool:
     still fails the out-of-job gate closed, because its history keeps the old name."""
     return (name or "").casefold() == SECURITY_LABEL
 # The whole first line must be the verdict: "QA: APPROVED (conditional on CI)" is not an approval.
-_VERDICT = re.compile(r"^\s*(QA|REVIEW|SECURITY):\s*(APPROVED|CHANGES REQUESTED)\s*$", re.IGNORECASE)
+_VERDICT = re.compile(r"^\s*(QA|REVIEW|LIGHT|SECURITY):\s*(APPROVED|CHANGES REQUESTED)\s*$", re.IGNORECASE)
 
 # Paths whose change makes a security review mandatory. Broad on purpose: a false positive costs one review,
 # a false negative ships an unreviewed auth or payment change.

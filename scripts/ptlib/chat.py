@@ -106,6 +106,7 @@ def refusal(exc: ConsoleError) -> Optional[str]:
         "chat-reply-cap": "this job has used its replies (chat-reply-cap): stop, the owner's next message wakes a new one",
         "job-finished": "this chat job is no longer running (job-finished): stop, nothing more can be sent",
         "chat-job-kind": "only the project's chat job replies (chat-job-kind): this is another kind of job",
+        "chat-kind": "a chat job reads and replies, nothing else (chat-kind): do not try it another way",
         "chat-reply-role": f"only the pm replies in the chat; this job is {exc.reason or 'another role'} (chat-reply-role)",
         "chat-role": f"only the pm reads the chat; this job is {exc.reason or 'another role'} (chat-role)",
         "body-secret": (f"the reply carries a secret ({exc.kind or 'credential'}) (body-secret): remove it and send "

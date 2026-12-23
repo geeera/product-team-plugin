@@ -14,7 +14,6 @@ import io
 import os
 import re
 import sys
-import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
@@ -40,15 +39,8 @@ class ChatTestCase(ScriptTestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def body_file(self, text):
-        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
-        self.addCleanup(os.unlink, handle.name)
-        with handle:
-            handle.write(text)
-        return handle.name
-
     def reply(self, text):
-        return self.run_cli(chat, "reply", "--body-file", self.body_file(text))
+        return self.reply_on_stdin(text.encode("utf-8"))
 
     def reply_on_stdin(self, raw):
         with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="ascii")):
@@ -108,6 +100,13 @@ class ReplyTest(ChatTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.fake.seen[-1]["body"]["body"], "Готово: «да» и `$(id)`")
 
+    def test_a_path_is_never_read(self):
+        for path in (__file__, "/etc/hosts", "-/../x", ""):
+            with self.subTest(path=path):
+                code, _, _ = self.run_cli(chat, "reply", "--body-file", path)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.fake.seen, [])
+
     def test_standard_input_that_is_not_utf8_is_refused_before_any_request(self):
         code, _, err = self.reply_on_stdin(b"\xff\xfe")
         self.assertEqual((code, self.fake.seen), (1, []))
@@ -125,6 +124,7 @@ class ReplyTest(ChatTestCase):
         for answer, words in (((fx["response"]["status"], fx["response"]["body"], {}), "only the pm replies"),
                               (problem(409, "chat-reply-cap"), "stop"), (problem(409, "job-finished"), "stop"),
                               (problem(409, "chat-job-kind"), "another kind of job"),
+                              (problem(403, "chat-kind"), "reads and replies"),
                               (problem(422, "body-secret", kind="github-token"), "remove it")):
             with self.subTest(words=words):
                 self.fake.routes = []

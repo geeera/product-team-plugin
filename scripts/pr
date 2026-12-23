@@ -712,9 +712,9 @@ _FORGED_GATE_LINE = re.compile(rf"^[^\w\n]*{MERGE_GATE_LINE}\b.*$\n?", re.IGNORE
 
 
 def merge_message(repo: str, n: int, result: dict, method: str, title: str) -> str:
-    """The merge commit's body: what GitHub would write (a squash lists the PR's commit messages), then which gate passed the PR. A
-    light commit carries no author text at all, so nothing in it can claim the full gate. For people and audits
-    only: whoever may merge may write such a line, so no check reads it."""
+    """The merge commit's body: what GitHub would write (a squash lists the PR's commit messages), then which
+    gate passed the PR. A light commit carries no author text at all, so nothing in it can claim the full gate. For
+    people and audits only: whoever may merge may write such a line, so no check reads it."""
     gate_name = result.get("gate", "full")
     record = (f"{MERGE_GATE_LINE}: {gate_name} ({', '.join(result['required']) or 'CI only'})\n"
               f"Reviewed-Head: {result['head_sha']}")
@@ -722,7 +722,8 @@ def merge_message(repo: str, n: int, result: dict, method: str, title: str) -> s
         return record
     if method != "squash":
         return f"{title}\n\n{record}"
-    messages = [_FORGED_GATE_LINE.sub("", c["commit"]["message"]).strip() for c in gh.api_list(f"repos/{repo}/pulls/{n}/commits?per_page=100")]
+    commits = gh.api_list(f"repos/{repo}/pulls/{n}/commits?per_page=100")
+    messages = [_FORGED_GATE_LINE.sub("", c["commit"]["message"]).strip() for c in commits]
     if len(messages) == 1:
         text = messages[0].partition("\n")[2].strip()  # its first line is the title's text
     else:
@@ -756,7 +757,8 @@ def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> d
     if line is None:
         sys.exit("pr review: the first line must be exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`")
     if line[0] not in VERDICT_ROLES:
-        sys.exit(f"pr review: a console review job gives no {line[0]} verdict: the light gate is for runs outside a job")
+        sys.exit(f"pr review: a console review job gives no {line[0]} verdict: the light gate is off "
+                 "inside a job")
     role, value = VERDICT_ROLES[line[0]], VERDICT_VALUES[line[1]]
     if (target["pr"], target["head_sha"], target["role"]) != (n, commit, role):
         sys.exit(f"pr review: this job reviews PR #{target['pr']} at {target['head_sha']} as {target['role']}; "

@@ -99,7 +99,8 @@ review:
   (unsupported glob, empty block list, a second key), makes SECURITY required with the reason (fails closed).
 - `max_rework_rounds` is **guidance for the orchestrator** (`slot-qa`, `slot-dev`), **not enforced by the gate**:
   `pr gate` only reports it under `policy`; it never passes or fails a PR because of it.
-- `pr gate` explains itself: `why` says for each of QA, REVIEW and SECURITY (and LIGHT on a light PR) whether it is required and why;
+- `pr gate` explains itself: `why` says for each of QA, REVIEW and SECURITY (and LIGHT on a light PR) whether it
+  is required and why;
   `policy` shows the rule in force. Start only the reviewers the gate requires.
 
 ### Light gate: one review for a small, low-risk change

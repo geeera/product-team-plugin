@@ -10,8 +10,10 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console import ANY, as_job, fixture, fixture_identity, fixture_path, problem, stand_in
     from test_console_orchestration import job_dto
     from test_console_reads import P, ROOT, ScriptTestCase, dto, load, page, sprint, sprints
+import io
 import os
 import re
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -47,6 +49,10 @@ class ChatTestCase(ScriptTestCase):
 
     def reply(self, text):
         return self.run_cli(chat, "reply", "--body-file", self.body_file(text))
+
+    def reply_on_stdin(self, raw):
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="ascii")):
+            return self.run_cli(chat, "reply", "--body-file", "-")
 
 
 class ReadTest(ChatTestCase):
@@ -94,6 +100,18 @@ class ReplyTest(ChatTestCase):
     def test_the_same_text_keeps_its_key_and_another_text_does_not(self):
         self.assertEqual(chatlib.client_key(JOB, "да"), chatlib.client_key(JOB, "да"))
         self.assertNotEqual(chatlib.client_key(JOB, "да"), chatlib.client_key(JOB, "нет"))
+
+    def test_a_reply_on_standard_input_is_utf8_whatever_the_locale(self):
+        fx = fixture("chat.reply-created")
+        self.fake.on("POST", f"{P}/chat/replies", (201, fx["response"]["body"], {}))
+        code, _, err = self.reply_on_stdin("Готово: «да» и `$(id)`\n".encode())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.seen[-1]["body"]["body"], "Готово: «да» и `$(id)`")
+
+    def test_standard_input_that_is_not_utf8_is_refused_before_any_request(self):
+        code, _, err = self.reply_on_stdin(b"\xff\xfe")
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("UnicodeDecodeError", err)
 
     def test_an_empty_or_long_reply_is_refused_before_any_request(self):
         for text in (" \n", "x" * 4001, "\U0001F600" * 4001):

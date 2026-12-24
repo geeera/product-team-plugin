@@ -48,11 +48,11 @@ def git(cwd, *args):
 class DesignTestCase(ScriptTestCase):
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {"TC_JOB_ID": JOB})
-        env.start()
-        self.addCleanup(env.stop)
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        env = mock.patch.dict(os.environ, {"TC_JOB_ID": JOB, "TMPDIR": str(self.tmp)})
+        env.start()
+        self.addCleanup(env.stop)
 
     def serve_job(self, dto=None):
         self.fake.on("GET", f"{P}/jobs/{JOB}", (200, dto or job_dto(), {}))

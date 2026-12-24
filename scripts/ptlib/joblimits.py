@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -48,13 +50,45 @@ def _inside(path: Path, root: Path) -> bool:
     return root in path.parents
 
 
-def temp_file(path: str, temp: str, option: str) -> Path:
+def temp_folder() -> Path:
+    """The folder for temporary files; in a console job the one TMPDIR names, never the machine's shared one, with its
+    links resolved (on macOS the usual TMPDIR is reached through one)."""
+    if not in_job():
+        return Path(tempfile.gettempdir())
+    folder = Path(os.environ.get("TMPDIR", ""))
+    if not folder.is_absolute() or not folder.is_dir():
+        raise JobLimit("TMPDIR does not name this console job's temp folder: no file is read or written there")
+    return folder.resolve()
+
+
+def temp_file(path: str, option: str) -> Path:
     """`path` with every link resolved; in a console job it must then lie in the job's temp folder."""
     resolved = Path(path).resolve()
-    if in_job() and not _inside(resolved, Path(temp).resolve()):
+    if in_job() and not _inside(resolved, temp_folder()):
         raise JobLimit(f"{option} names a file outside the temp folder: in a console job leave it out, or name one "
                        "there")
     return resolved
+
+
+def write_temp_file(path: Path, option: str, text: str) -> None:
+    """Write `text` to a path `temp_file` returned. In a console job a link put there since then is refused, in the
+    folders by resolving again and in the last component by the open itself, and so is anything but a plain file of one
+    name; an existing file is emptied only after that."""
+    if not in_job():
+        path.write_text(text, encoding="utf-8")
+        return
+    if temp_file(str(path), option) != path:
+        raise JobLimit(f"{option}: {path} became a link: nothing is written")
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as exc:
+        raise JobLimit(f"{option}: {path} cannot be written ({exc.strerror})") from None
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise JobLimit(f"{option}: {path} is not a plain file of its own: nothing is written")
+        os.ftruncate(fd, 0)
+        f.write(text)
 
 
 def clone_file(path: str, root: Path) -> None:
@@ -72,20 +106,26 @@ _SHORT_MESSAGE = re.compile(r"-[aq]*m(.*)", re.DOTALL)
 def check_commit(args: List[str]) -> None:
     if not in_job():
         return
+    options = args[:args.index("--")] if "--" in args else args  # only paths follow `--`
+    has_message = False
     i = 0
-    while i < len(args):
-        arg = args[i]
-        if arg == "--":
-            return  # only paths follow
+    while i < len(options):
+        arg = options[i]
         short = _SHORT_MESSAGE.fullmatch(arg)
         if arg == "--message" or (short and not short.group(1)):
             i += 1
-            if i == len(args):
+            if i == len(options):
                 raise JobLimit(f"pr commit: {arg} needs the message")
-        elif not (short or arg.startswith("--message=") or arg in _COMMIT_FLAGS):
+            has_message = True
+        elif short or arg.startswith("--message="):
+            has_message = True
+        elif arg not in _COMMIT_FLAGS:
             raise JobLimit(f"pr commit: {arg.split('=', 1)[0]} is not taken in a console job: give the message with "
                            f"-m; besides it only {', '.join(sorted(_COMMIT_FLAGS))} and paths after `--`")
         i += 1
+    # Without a message git opens an editor, which a job does not have.
+    if not has_message and not {"--amend", "--no-edit"} <= set(options):
+        raise JobLimit("pr commit: a commit in a console job needs the message: -m \"…\", or --amend --no-edit")
 
 
 def check_merge(method: str, ci_only: bool) -> None:
@@ -97,13 +137,17 @@ def check_merge(method: str, ci_only: bool) -> None:
 # `pr push` and `pr create` of a `task` job
 
 def task_job() -> Optional[Dict[str, Any]]:
-    """`{number, key, issue, given}` of a `task` job's one item; None outside a job and for every other kind. A job or
-    an item that cannot be read raises ConsoleError: the caller then pushes nothing."""
+    """`{number, key, issue, given}` of a `task` job's one item; None outside a job and for a `design-revision` job,
+    which pushes its design branch. No other kind pushes or opens a pull request. A job or an item that cannot be read
+    raises ConsoleError: the caller then pushes nothing."""
     if not in_job():
         return None
     dto = console.job(console.job_id())
-    if dto["kind"] != "task":
+    if dto["kind"] == "design-revision":
         return None
+    if dto["kind"] != "task":
+        raise JobLimit(f"a {dto['kind']} job pushes nothing: only `task` and `design-revision` jobs push a branch or "
+                       "open a pull request")
     if len(dto["items"]) != 1:
         raise JobLimit("this task job does not name exactly one item: nothing is pushed or opened")
     number = dto["items"][0]

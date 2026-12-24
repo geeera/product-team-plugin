@@ -274,8 +274,8 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
   # Signed verdicts (#1105): a claimed job with a real job token (tcj_, its hash in jobs.token_hash) behind
   # tests/contract/runner-stand-in.py, which serves the job socket as the runner would — `/ops/sign-verdict` with a
   # role key it registers through `POST /runner/keys`, the API with the token plus the runner's JWT.
-  SOCKS="$(mktemp -d /tmp/tc-rl.XXXXXX)"; STAND_IN_PIDS=()
-  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; for p in "${STAND_IN_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "$KEYFILE" "$MOCK_LOG" "$SOCKS"' EXIT
+  SOCKS="$(mktemp -d /tmp/tc-rl.XXXXXX)"
+  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; [[ -f "$SOCKS/pids" ]] && xargs kill < "$SOCKS/pids" 2>/dev/null; rm -rf "$KEYFILE" "$MOCK_LOG" "$SOCKS"' EXIT
   claim_token() {  # job: the claim with a real job token; prints the token
     local token
     token="tcj_$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
@@ -299,7 +299,7 @@ json.dump({"api": api, "project": project, "runner": runner, "runner_key": key, 
            "audience": "team-console:local"}, open(out, "w"))
 ' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${TC_API_URL%/api/v1}" "$RUNNER" "$KEYFILE" "$TC_PROJECT" "$config"
     python3 "$ROOT/tests/contract/runner-stand-in.py" "$sock" "$config" > "$SOCKS/$1.out" 2>>"$SOCKS/stand-in.log" &
-    STAND_IN_PIDS+=($!)
+    echo "$!" >> "$SOCKS/pids"  # a file: this function runs in a subshell, whose variables the exit trap never sees
     for _ in $(seq 1 30); do grep -q '^ready' "$SOCKS/$1.out" 2>/dev/null && ready=1 && break; sleep 0.2; done
     [[ -n "$ready" ]] || { echo "stand-in for $1 did not start" >&2; cat "$SOCKS/stand-in.log" >&2; return 1; }
     echo "stand-in for job $1: $(cat "$SOCKS/$1.out") (role key id)" >&2

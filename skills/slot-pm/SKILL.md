@@ -11,7 +11,8 @@ Follow `${CLAUDE_PLUGIN_ROOT}/reference/run-protocol.md` with slot name `slot-pm
 (PM + DevOps). `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`.
 
 ## 0. Keep the team current (products with a vendored team only)
-Skip if `.claude/product-team/MANIFEST.json` does not exist. `PR` = `${CLAUDE_PLUGIN_ROOT}/scripts/pr`.
+Skip if `.claude/product-team/MANIFEST.json` does not exist, and in a console job: there `PR push`, `PR create` and
+`--ci-only` are refused, so the update waits for a run outside one. `PR` = `${CLAUDE_PLUGIN_ROOT}/scripts/pr`.
 1. `PR list --base dev` → an open PR whose head starts with `chore/product-team-`?
    - `PR checks N` is `pass` → `PR merge N --method squash --delete-branch --ci-only`. It changes only generated `.claude/`
      files, so it merges on green CI **without a QA review** (the one exception). Done for today.
@@ -152,6 +153,7 @@ still holds (a request never approves scope, never changes a status, never moves
 - `analyst`: success metric and tracking tasks for newly approved features.
 
 ## 4. Stage cut (only when `slot-context` says `is_cut_day`)
+In a console job the PR and its merge are refused: say in the run summary that the cut waits for a run outside one.
 `devops` opens PR `dev` → `stage` titled `Stage cut: <sprint>`, listing merged issues. Merge it with
 `${CLAUDE_PLUGIN_ROOT}/scripts/pr merge <pr> --method merge --ci-only` when CI is green
 (this is the release candidate; the owner approves the release at the demo, not the cut). Everything still

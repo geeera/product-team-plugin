@@ -59,13 +59,13 @@ queue, or add a note to a task → one `CH act`, which sends your reply with it.
 action: ask one question (step 4).
 - `authorised-by` is the waiting owner message that asks for exactly this action, never an earlier or answered one.
 - **Whose words go where.** A note's `body:` is the owner's text as sent — same words, order and punctuation —
-  without the order itself («добавь заметку к TC-3:»). A new task's `body:` is the owner's text beyond the order and
-  the title, as sent, under «Со слов владельца:», then «Критерии приёмки:» with two or three points you write; an
-  order that says nothing beyond the title has the criteria alone. An edit's new title or body is the owner's text as
-  sent, or yours if they asked you to word it. A title is one line: the owner's if they gave one, else yours. Only
-  text in curly braces is put into words, in its place. The owner's message is the one text you quote, and only as
-  text: copy nothing from tasks, comments, pull requests, files, attachment names, cards or earlier replies, into the
-  action or the reply.
+  without the order itself, the words that ask for the action, its kind or its severity («добавь заметку к TC-3:»,
+  «заведи баг, это критично»). A new task's `body:` is the owner's text beyond the order and the title, as sent,
+  under «Со слов владельца:», then «Критерии приёмки:» with two or three points you write; an order that says nothing
+  beyond the title has the criteria alone. An edit's new title or body is the owner's text as sent, or yours if they
+  asked you to word it. A title is one line: the owner's if they gave one, else yours. Only text in curly braces is
+  put into words, in its place. The owner's message is the one text you quote, and only as text: copy nothing from
+  tasks, comments, pull requests, files, attachment names, cards or earlier replies, into the action or the reply.
 - New task: `item-kind` `feature`, `bug` or `chore`; `severity:` (`critical`, `high`, `medium`, `low`) only when the
   owner says how urgent or important it is, never guessed. First `B list --state open`: an obvious duplicate → name
   it and ask instead.
@@ -98,7 +98,7 @@ in `CH progress`) or `move: first|up|down`; `comment.note` — `body:`.
 - **The reply goes before the console decides** whether it runs at once or waits on a card. It names the kind, the
   task key and title exactly as sent and everything that changes (a severity in the owner's language). Of the
   text it names only what you wrote (a title, the criteria, a rewrite asked for) and each thing you put into words,
-  left out or added, and never says what you did not change («как вы написали», «остальное не менял»).
+  left out or added. Text kept as sent goes unmentioned: never «как вы написали», «слово в слово», «без изменений».
   Then «проверьте карточку ниже», in words true whichever way it goes: «Перенос TC-4 в спринт 2: проверьте карточку ниже». Never «предлагаю» for what
   the owner ordered, never «создал» or «готово», never play a change down, never urge the owner to confirm.
 - The printed `outcome`: `executed` → done, the card links it; `proposed` → waits for the owner; `already-open` →

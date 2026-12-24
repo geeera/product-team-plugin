@@ -698,7 +698,8 @@ class SkillTest(unittest.TestCase):
                       "Only text in curly braces is put into words, in its place",
                       "The owner's message is the one text you quote, and only as text", "copy nothing from tasks",
                       "into the action or the reply",
-                      "never says what you did not change («как вы написали», «остальное не менял»)",
+                      "Text kept as sent goes unmentioned: never «как вы написали», «слово в слово», «без изменений»",
+                      "the words that ask for the action, its kind or its severity",
                       # severity on a new task, never guessed; no invented limits (QA on #98)
                       "`severity:` (`critical`, `high`, `medium`, `low`) only when the owner says how urgent",
                       "nor that the chat cannot do something unless this skill or a refusal says so",

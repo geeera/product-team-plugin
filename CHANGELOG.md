@@ -20,12 +20,17 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   refused), so a `reply:` copied into a body is always a refused repeat; a `name: value` line holding a control
   character or a line separator (U+2028, U+2029, NEL, a lone CR, VT, FF) is refused, block text unchanged; every
   refusal, the console's `chat-action-invalid` and `item-invalid` included, speaks the form's names (`title:`,
-  `sprint:`, …), never a JSON member. `pm-chat` ends every `chat act` and `chat reply` here-document with a marker
-  it makes up for that command (`ACTION_` or `REPLY_` plus 8 or more random letters and digits; the examples show
-  the template `ACTION_XXXXXXXX`), since a copied line that is only a fixed marker ended the here-document and let
-  the next line run as a command; writes a title in its own words on one line; keeps quotes, `$` and backticks
-  outside braces as the owner wrote them and says whatever it changed or left out; and words the reply before the
-  console decides so it is true either way, never «предлагаю» for an order.
+  `sprint:`, …), never a JSON member, and says `none` where the console says `null`. `pm-chat` ends every
+  `chat act` and `chat reply` here-document with a marker it makes up for that command (`ACTION_` or `REPLY_` plus 8
+  or more random letters and digits; the examples show the template `ACTION_XXXXXXXX`), since a copied line that is only
+  a fixed marker ended the here-document and let the next line run as a command. It stores the owner's words as sent: a
+  note's body is the owner's text without the order; a new task's body is the owner's text under «Со слов владельца:»,
+  then «Критерии приёмки:» it writes; only text in curly braces is put into words, in its place. A title is one line,
+  the owner's or its own. The reply names only what the PM wrote (a title, the criteria, a rewrite asked for) and what
+  it put into words, left out or added, never «как вы написали» about the rest, copies nothing out of a task, and is
+  worded so it is true whichever way the console decides, never «предлагаю» for an order. A new task gets `severity:`
+  only when the owner says how urgent it is, and the PM never says the chat cannot do something unless the skill or a
+  refusal says so.
 - **The scripts take less inside a console job (team-console#1567).** Outside a job nothing is refused that was not
   before. In a job:
   - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`

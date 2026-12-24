@@ -297,6 +297,11 @@ def refusal(exc: ConsoleError) -> Optional[str]:
 # What a refused `chat act` means. Every refusal wrote nothing, the reply included, and each ends in one of these.
 TELL = ("Nothing was written: tell the owner in one `CH reply` what was not done and why, and offer the option; never "
         "pick another sprint, place or task yourself")
+# The same end for a refusal that allows one more send: without the "only if", a sent retry would get a second reply.
+TELL_UNLESS_RESENT = ("Nothing was written. Only if you do not send it again, or that send fails too: tell the owner in "
+                      "one `CH reply` what was not done and why; never pick another sprint, place or task yourself")
+RESENDABLE_SLUGS = ("chat-action-stale", "chat-action-conflict", "rate-limited", "chat-action-invalid", "input-invalid")
+FIX_MEMBER = "If it is a slip in your JSON, correct that member alone and send once more"
 STOP = "Nothing was written and this job can write nothing more: stop"
 NO_ACTIONS = ("this console takes no chat actions here ({slug}). Nothing was written: answer in one `CH reply` as "
               "before, where the owner does it and the ready text, never as if it were done")
@@ -346,7 +351,10 @@ def act_refusal(exc: ConsoleError) -> str:
         return (f"the {exc.field or 'action'} carries a secret ({exc.kind or 'credential'}) (body-secret): remove it "
                 "and send again, never tell the owner its value")
     if slug == "chat-action-invalid":
-        why = f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid)"
+        why = (f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid). "
+               f"{FIX_MEMBER}")
+    elif slug == "input-invalid":
+        why = f"the action was not sent ({exc}). {FIX_MEMBER}"
     elif slug == "item-invalid":
         what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{exc.field or 'a member'} is not valid"
         why = f"{what} (item-invalid, {exc.field or 'action'}): {exc.detail}"
@@ -360,7 +368,7 @@ def act_refusal(exc: ConsoleError) -> str:
                if exc.reason == "edit-after-approval" else f"the tracker does not let the PM make this change ({slug})")
     else:
         why = ACT_REFUSALS.get(slug) or f"the action failed ({exc})"
-    return f"{why}. {TELL}"
+    return f"{why}. {TELL_UNLESS_RESENT if slug in RESENDABLE_SLUGS else TELL}"
 
 
 def act_exit_code(exc: ConsoleError) -> int:

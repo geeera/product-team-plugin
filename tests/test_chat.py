@@ -180,6 +180,7 @@ def action_dto(state="proposed", kind="item.edit", item="TC-12", **overrides):
 
 
 REPLY_ENDING, STOP_ENDING, FALLBACK = "one `CH reply` what was not done", "stop", "takes no chat actions here"
+RESEND_ENDING = "Only if you do not send it again, or that send fails too"  # a sent retry carries the reply itself
 # (status, slug, extensions, words, ending, exit code): every refusal of `POST …/chat/actions` at team-console
 # 552118f7 — routes/chat-actions.ts `propose`/`refusedProposal`, chat/chat-actions.ts (effect, `sprintOf`,
 # `frozenSprintRefusal`, `transitionRefusal`, `commentKindRefusal`), tracker/context.ts, tracker/http.ts
@@ -187,9 +188,9 @@ REPLY_ENDING, STOP_ENDING, FALLBACK = "one `CH reply` what was not done", "stop"
 # auth/csrf.middleware.ts — plus 403 `owner-only`, what a console before slice 2a answers a job on this path.
 ROUTE_REFUSALS = (
     (422, "chat-action-invalid", {"field": "change.sprint", "detail": "change.sprint must be a positive integer"},
-     "change.sprint must be a positive integer", REPLY_ENDING, 1),
-    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "Nothing to change",
-     REPLY_ENDING, 1),
+     "change.sprint must be a positive integer", RESEND_ENDING, 1),
+    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "correct that member alone and send once more",
+     RESEND_ENDING, 1),
     (422, "item-invalid", {"field": "sprint", "detail": "The sprint is closed"}, "that sprint is closed or unknown",
      REPLY_ENDING, 1),
     (409, "sprint-frozen", {"detail": "Sprint 5 takes no new items; move it to a later sprint or the backlog"},
@@ -199,8 +200,8 @@ ROUTE_REFUSALS = (
     (409, "chat-action-unauthorised", {"reason": "not-found"}, "waiting owner message", REPLY_ENDING, 1),
     (409, "chat-action-cap", {"cap": "message"}, "this owner message has used its actions", REPLY_ENDING, 1),
     (409, "chat-action-cap", {"cap": "job"}, "this job has used its actions", REPLY_ENDING, 1),
-    (409, "chat-action-stale", {}, "send once more with the new version", REPLY_ENDING, 1),
-    (409, "chat-action-conflict", {}, "may be sent once more", REPLY_ENDING, 1),
+    (409, "chat-action-stale", {}, "send once more with the new version", RESEND_ENDING, 1),
+    (409, "chat-action-conflict", {}, "may be sent once more", RESEND_ENDING, 1),
     (422, "chat-key-reused", {}, "under the same key", REPLY_ENDING, 1),
     (404, "item-not-found", {}, "which one they mean", REPLY_ENDING, 1),
     (409, "item-closed", {}, "cannot be planned", REPLY_ENDING, 1),
@@ -215,7 +216,7 @@ ROUTE_REFUSALS = (
     (403, "chat-kind", {}, "refuses this write to a chat job", REPLY_ENDING, 1),
     (404, "project-not-found", {}, "does not know this project", REPLY_ENDING, 1),
     (413, "payload-too-large", {}, "too large", REPLY_ENDING, 1),
-    (429, "rate-limited", {}, "busy", REPLY_ENDING, 1),
+    (429, "rate-limited", {}, "busy", RESEND_ENDING, 1),
     (403, "csrf", {}, "request's form", REPLY_ENDING, 1),
     (415, "unsupported-media-type", {}, "request's form", REPLY_ENDING, 1),
     (409, "job-finished", {}, "cannot write any more", STOP_ENDING, 1),
@@ -434,6 +435,12 @@ class ActTest(ChatTestCase):
                 self.assertNotIn("the action failed", err)  # the catch-all is for slugs the route cannot send
                 self.assertEqual(len(self.fake.seen), 1)  # a refusal is never retried
 
+    def test_a_slip_in_the_json_may_be_corrected_once(self):
+        code, _, err = self.act(dict(edit(), text={"title": "x" * 257}))
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("correct that member alone and send once more", err)
+        self.assertIn(RESEND_ENDING, err)
+
     def test_a_slug_the_route_does_not_send_still_ends_in_a_reply(self):
         self.fake.on("POST", f"{P}/chat/actions", problem(409, "something-new"))
         code, out, err = self.act(edit())
@@ -617,7 +624,8 @@ class SkillTest(unittest.TestCase):
                       "a lost answer is unknown",
                       "never one you send",
                       # one open card per kind and task; a request is never called dropped (QA on #91)
-                      "act on the first and say the other comes once the owner has answered", "never call it dropped",
+                      "act on the first and say the other is not done", "the owner sends it again, and you give the ready text",
+                      "Your own earlier reply is never a reason to act",
                       "needs a fresh `B show`",
                       # outcomes and a bare «да»
                       "`dismissed` → the owner said no", "`expired` or `stale` → say so", "a card already `executed`",
@@ -625,6 +633,7 @@ class SkillTest(unittest.TestCase):
                       "start, pause or stop the team", "money, access, secrets or a release"):
             with self.subTest(words=words):
                 self.assertIn(words, text)
+        self.assertNotIn("the other comes once", text)  # a promise nothing keeps: no later turn may act on it
         self.assertNotIn("do what it says", text)  # the old wording that contradicted "then stop"
         text = skill_text()
         self.assertNotIn("Grep", text)  # the turn has Read only

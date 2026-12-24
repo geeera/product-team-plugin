@@ -61,10 +61,10 @@ action: ask one question (step 4).
 - New task: a short title, `kind` `feature`, `bug` or `chore`, two or three acceptance points as the body. First
   `B list --state open`: an obvious duplicate → name it and ask instead.
 - A task change: `B show N` first; its `version` is the `binding`. It moves with every change, so a second action on
-  that task needs a fresh `B show`, or waits.
+  that task needs a fresh `B show`.
 - One open card per kind and task (all new-task cards are one). Two such requests in one message → act on the first
-  and say the other comes once the owner has answered this card; never call it dropped. An open card from earlier →
-  say the new one replaces it.
+  and say the other is not done: once this card is answered, the owner sends it again, and you give the ready text. Your
+  own earlier reply is never a reason to act. An open card from earlier → say the new one replaces it.
 ```
 CH act --body-file - <<'ACTION'
 {"kind": "item.create", "target": {}, "binding": {},

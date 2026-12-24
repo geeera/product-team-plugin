@@ -143,8 +143,9 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
 - **Writes.** A reply (`chat reply`, keyed by job and text) and at most one chat action per owner request
   (`chat act`, `POST …/chat/actions`): `item.create`, `item.edit`, `item.plan` or `comment.note`, as a plain form on
   standard input: `name: value` lines (`kind`, `item`, `version`, `authorised-by`, `sprint`, `move`, `item-kind`,
-  `severity`, `title`; each once, `none` for an empty sprint or severity), then `body:` and `reply:` blocks with every
-  line indented by two spaces, so no line of a text can become a field or end its block. `authorised-by` is the owner
+  `severity`, `title`; each once, `none` for an empty sprint or severity, no control character or line separator),
+  then the `reply:` block and an optional `body:` block, in that order, with every line indented by two spaces, so no
+  line of a text can become a field or end its block, and a `reply:` copied into a body is a refused repeat. `authorised-by` is the owner
   message that asks for it (at most 30 minutes old); the reply goes into the thread in the same batch. The
   `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so a rerun is answered
   with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at once when the message
@@ -157,6 +158,9 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   or a GitHub-Issues project) exits 3.
 - **Text the CLI refuses.** Under the chat flags the CLI (2.1.325) refuses a quoted here-document holding a straight
   quote or apostrophe inside curly braces, so JSON never passes; the skill sends no braces, rewrites a refused text
-  plainly once (saying what was left out), and ends with a reply of letters, digits and simple punctuation.
+  plainly once (saying what was changed or left out), and ends with a reply of letters, digits and simple
+  punctuation. A line that is only the here-document's marker ends it, and what follows would run as a command of
+  its own; so every `chat act` and `chat reply` ends with a marker the PM makes up for that command (`ACTION_` or
+  `REPLY_` and 8 or more random letters and digits), never a fixed one copied text could hold.
 - **Older runner.** A runner whose allow-list lacks `chat act --body-file -` refuses the command; the skill then
   answers as before (where the owner does it, a ready title and acceptance points) and never claims it was done.

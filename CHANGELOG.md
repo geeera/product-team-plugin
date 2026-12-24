@@ -6,6 +6,21 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The scripts take less inside a console job (team-console#1567).** Outside a job nothing is refused that was not
+  before. In a job:
+  - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`
+    take only `-`: the text on standard input. `-` now works outside a job too, and the skills and agents use it.
+  - `pr commit` takes the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty` and paths
+    after `--`.
+  - `pr merge` takes only `--method squash [--delete-branch]`. The stage cut, back-merges and the self-update PR
+    (`--ci-only`) are merged outside a console job.
+  - `design revision --out` and `design apply --revision` name files of the temp folder only, `design check|shoot`
+    files of the clone only.
+  - In a `task` job `pr push` and `pr create` take only the branch of the job's own item, or of a pull request linked
+    to it, and `pr create` only the base the console gave.
+- **The job skills name the role files where they are.** `task`, `review` and `design-revision` pointed at
+  `.claude/product-team/agents/`; the vendored files are in `.claude/agents/`.
+
 ## 0.14.0
 
 The PM can create, edit, plan and comment on tasks from the console chat (team-console#1553). No breaking changes.

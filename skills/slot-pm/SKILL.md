@@ -64,7 +64,7 @@ team, the owner approved an earlier text: ask again instead of acting.
   - it asks for money, scope, a release, an account/secret/permission, a legal call or a design approval → it
     stays: `B ask N --owner-category <c> --ask "<what to answer, recommendation first>"`;
   - it asks for a technical choice, a name, an identifier, a key layout, an order of work → the right role decides
-    now and closes it: `B decide N --close --body-file <decision and why>`. A non-zero exit still carrying
+    now and closes it: `B decide N --close --body-file -` (the decision and why on standard input). A non-zero exit still carrying
     `partial` on stdout means the decision comment is stored and the close is not: run `partial.next`, never
     rerun `decide`;
   - `team:demo` issues are always the owner's (`release`) — never close them this way.

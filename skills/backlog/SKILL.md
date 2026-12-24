@@ -19,15 +19,15 @@ Conventions (statuses, kinds, severities, flags, milestones) are in
 | What is ready to build | `backlog list --status approved --milestone current` |
 | Blocked on the owner | `backlog list --status blocked` |
 | One issue with comments | `backlog show 42` |
-| New issue (always `proposed`; the owner approves in the console) | `backlog create --title "…" --kind feature --body-file /tmp/body.md [--severity high] [--label needs-design] [--milestone current]` |
+| New issue (always `proposed`; the owner approves in the console) | `backlog create --title "…" --kind feature --body-file - [--severity high] [--label needs-design] [--milestone current]` |
 | Question to the owner | `backlog ask 42 --owner-category scope --ask "…" [--commands approve,reject] [--recommended approve]` |
 | Change status | `backlog move 42 in-progress [--reason "…"]` (`done` closes the issue; `approved` is the owner's tap in the console) |
 | Order within the sprint | `backlog queue 42 first\|up\|down` (`next` dispatches in this order) |
-| Rewrite title or body (e.g. after grooming) | `backlog edit 42 [--title "…"] [--body-file /tmp/b.md]` |
+| Rewrite title or body (e.g. after grooming) | `backlog edit 42 [--title "…"] [--body-file -]` |
 | Flags | `backlog label 42 +design:approved -design:awaiting-approval` |
 | Move to a sprint | `backlog milestone 42 "Sprint 04"` (`current`, or `none` to remove) |
 | Close without doing it | `backlog close 42 --reason "owner rejected at demo"` (not planned) |
-| Comment | `backlog comment 42 --body-file /tmp/c.md` |
+| Comment | `backlog comment 42 --body-file -` |
 | Record a PR | `backlog link-pr 42 57` |
 | Put a task under its epic / record what it waits for | `backlog link 42 --epic 40`, `backlog link 42 --blocked-by 41` (`--unlink` removes; keys like `TC-41` work too) |
 | An item's links | `backlog links 42` → `{parent, blocked_by}` |
@@ -55,7 +55,8 @@ Rules:
   (`item-link-invalid`) and any change to a closed item (`item-closed`).
 - `blocked:external` always comes with a comment on the item saying who the item waits for and what they must
   do (`move --reason` writes it); the console shows the item, never parses that comment.
-- Write bodies to a temp file and use `--body-file` for anything longer than a line (no shell-quoting bugs).
+- Pass anything longer than a line on standard input: `--body-file -` with a quoted here-document (`<<'BODY'` …
+  `BODY`), so nothing in it is expanded. A console job takes no other form; outside one a file path works too.
 - `create --kind question`, `decide --close`, `move --reason` and `close --reason` each make two writes. If the
   second one fails, the command still exits non-zero but stdout still carries the first write's result with
   `partial: {stored, failed, next, error}` (`next` is the full command that finishes the change, e.g. a complete

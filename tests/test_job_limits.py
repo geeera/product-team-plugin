@@ -1,0 +1,405 @@
+"""What the scripts refuse inside a console job (team-console#1567): text comes on standard input only, `pr commit` and
+`pr merge` take the options the job skills use, and a `task` job pushes and opens the pull request of its own item only.
+Outside a job every one of these calls behaves as before."""
+try:  # first: no test may read real credentials or run `gh auth token` (tests/_isolation.py)
+    from . import _isolation  # noqa: F401
+    from .test_console import fixture
+    from .test_console_reads import P, ScriptTestCase, dto, load
+except ImportError:  # `unittest discover -s tests` imports test modules without their package
+    import _isolation  # noqa: F401
+    from test_console import fixture
+    from test_console_reads import P, ScriptTestCase, dto, load
+import copy
+import io
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ptlib import teamconfig, vendoring
+
+pr = load("pr")
+backlog = load("backlog")
+design_cli = load("design")
+ROOT = Path(__file__).resolve().parents[1]
+JOB = "00000000000000000000000001"
+REPO = "acme/tc"
+STDIN_ONLY = "standard input"
+
+
+def stdin(text):
+    return mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8"))
+
+
+def outside_a_job():
+    return mock.patch.dict(os.environ, {name: "" for name in (*teamconfig.JOB_ENV, "TC_JOB_ID")})
+
+
+class JobTestCase(ScriptTestCase):
+    """The environment of a console job (ConsoleTestCase), with its id; GitHub is a mock."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.dict(os.environ, {"TC_JOB_ID": JOB}),
+                      mock.patch.object(pr.gh, "repo", return_value=REPO)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        api = mock.patch.object(pr.gh, "api", return_value={"number": 5, "html_url": f"https://github.com/{REPO}/pull/5"})
+        self.api = api.start()
+        self.addCleanup(api.stop)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name).resolve()
+        self.file = self.tmp / "text.md"
+        self.file.write_text("text of a file", encoding="utf-8")
+
+    def serve_job(self, kind="task", role="dev", items=(412,), payload=None):
+        row = copy.deepcopy(fixture("children.list")["response"]["body"]["jobs"][0])
+        row.update(id=JOB, kind=kind, role=role, state="running", items=list(items))
+        if payload is not None:
+            row["payload"] = payload
+        self.fake.on("GET", f"{P}/jobs/{JOB}", (200, row, {}))
+
+    def serve_item(self, number=412, **change):
+        self.fake.on("GET", f"{P}/items/{number}", (200, dto(number, **change), {}))
+
+
+class TextInputTest(JobTestCase):
+    """P1: long text on standard input only."""
+
+    CALLS = (
+        (pr, ("create", "--base", "dev", "--head", "feature/tc-412-x", "--title", "t", "--body-file")),
+        (pr, ("review", "5", "--commit", "a" * 40, "--body-file")),
+        (backlog, ("create", "--title", "t", "--kind", "chore", "--body-file")),
+        (backlog, ("comment", "412", "--body-file")),
+        (backlog, ("edit", "412", "--body-file")),
+        (backlog, ("decide", "412", "--body-file")),
+    )
+
+    def test_a_job_never_reads_a_text_from_a_path(self):
+        for module, argv in self.CALLS:
+            for path in (str(self.file), "./-", "/dev/null"):
+                with self.subTest(argv=argv[0], path=path):
+                    code, out, err = self.run_cli(module, *argv, path)
+                    self.assertEqual((code, out), (1, None))
+                    self.assertIn(STDIN_ONLY, err)
+        self.api.assert_not_called()
+        self.assertEqual(self.fake.seen, [])
+
+    def test_the_equals_form_and_an_abbreviation_are_refused_too(self):
+        for option in (f"--body-file={self.file}", f"--body-f={self.file}"):
+            with self.subTest(option=option):
+                code, _, err = self.run_cli(backlog, "comment", "412", option)
+                self.assertEqual(code, 1)
+                self.assertIn(STDIN_ONLY, err)
+        self.assertEqual(self.fake.seen, [])
+
+    def test_a_job_passes_the_text_on_standard_input(self):
+        self.serve_job(kind="slot-dev", role="orchestrator")
+        with stdin("Closes TC-412\n\nТекст"):
+            code, _, err = self.run_cli(pr, *self.CALLS[0][1], "-")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.api.call_args.args[2]["body"], "Closes TC-412\n\nТекст")
+
+    def test_text_that_is_not_utf8_is_an_error(self):
+        with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(b"\xff\xfe"), encoding="utf-8")):
+            code, _, err = self.run_cli(backlog, "comment", "412", "--body-file", "-")
+        self.assertEqual(code, 1)
+        self.assertIn("UTF-8", err)
+        self.assertEqual(self.fake.seen, [])
+
+    def test_outside_a_job_a_file_is_read_as_before(self):
+        args = mock.Mock(body_file=str(self.file), body=None)
+        with outside_a_job():
+            self.assertEqual(pr.body_arg(args), "text of a file")
+            self.assertEqual(backlog.body_arg(args), "text of a file")
+
+
+class CommitOptionsTest(JobTestCase):
+    """P1: the message of `pr commit` comes with -m."""
+
+    def commit(self, *argv):
+        with mock.patch.object(pr, "commit", return_value=0) as commit:
+            code, _, err = self.run_cli(pr, "commit", *argv)
+        return code, err, commit
+
+    def test_a_job_commits_with_a_message_and_plain_flags(self):
+        for argv in (("-m", "feat: x"), ("-m", "a", "-m", "b", "--", "a.py", "-F"), ("-a", "-m", "x"), ("-am", "x"),
+                     ("--message", "x"), ("--message=x",), ("-m", "--file"), ("--amend", "--no-edit"), ("--no-edit",)):
+            with self.subTest(argv=argv):
+                code, err, commit = self.commit(*argv)
+                self.assertEqual(code, 0, err)
+                commit.assert_called_once_with(list(argv))
+
+    def test_every_other_option_is_refused(self):
+        path = str(self.file)
+        for argv in (("-F", path), (f"-F{path}",), ("--file", path), (f"--file={path}",), (f"--fil={path}",),
+                     ("-t", path), (f"-t{path}",), ("--template", path), (f"--template={path}",), ("-aF", path),
+                     ("-m", "x", f"--pathspec-from-file={path}"), ("-m", "x", "--no-verify"), ("-m", "x", "a.py"),
+                     ("-C", "HEAD"), ("-m",)):
+            with self.subTest(argv=argv):
+                code, err, commit = self.commit(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn("pr commit", err)
+                commit.assert_not_called()
+
+    def test_outside_a_job_git_takes_every_option(self):
+        with outside_a_job():
+            code, err, commit = self.commit("-F", str(self.file), "--no-verify")
+        self.assertEqual(code, 0, err)
+        commit.assert_called_once_with(["-F", str(self.file), "--no-verify"])
+
+
+class DesignFilesTest(JobTestCase):
+    """P1: the design commands read and write only where the job's own files are."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        self.temp = self.tmp / "temp"
+        self.temp.mkdir()
+        for patch in (mock.patch.object(design_cli, "repo_root", return_value=self.repo),
+                      mock.patch.object(design_cli.tempfile, "gettempdir", return_value=str(self.temp)),
+                      mock.patch.object(design_cli, "target", return_value={
+                          "issue": 781, "revision": "01M6YSNJ0000000000RV000001", "round": "v4", "job": JOB})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def design(self, *argv):
+        with mock.patch.object(design_cli, "node", return_value=0) as node:
+            stderr = io.StringIO()
+            with mock.patch("sys.stderr", stderr), mock.patch("sys.stdout", io.StringIO()):
+                code = design_cli.main(list(argv))
+        return code, stderr.getvalue(), node
+
+    def test_a_question_is_never_read_from_a_path(self):
+        with mock.patch.object(design_cli.design, "outcome") as outcome:
+            code, err, _ = self.design("outcome", "--question-file", str(self.file))
+        self.assertEqual(code, 1)
+        self.assertIn(STDIN_ONLY, err)
+        outcome.assert_not_called()
+
+    def test_a_question_on_standard_input_is_sent(self):
+        answer = {"id": "r", "state": "question", "issue": 781, "round": "v4"}
+        with mock.patch.object(design_cli.design, "outcome", return_value=answer) as outcome, stdin("Which one?\n"):
+            code, err, _ = self.design("outcome", "--question-file", "-")
+        self.assertEqual(code, 0, err)
+        outcome.assert_called_once_with(781, "01M6YSNJ0000000000RV000001", commit=None, question="Which one?")
+
+    def test_the_revision_file_stays_in_the_temp_folder(self):
+        outside = self.tmp / "elsewhere.json"
+        link = self.temp / "link.json"
+        link.symlink_to(outside)
+        folder = self.temp / "folder"
+        folder.symlink_to(self.tmp)
+        rev = {"round": "v4"}
+        for path in (outside, link, folder / "x.json", self.temp / ".." / "x.json", self.temp):
+            with self.subTest(path=path), mock.patch.object(design_cli.design, "revision", return_value=rev):
+                code, err, _ = self.design("revision", "--out", str(path))
+                self.assertEqual(code, 1)
+                self.assertIn("temp folder", err)
+        self.assertFalse(outside.exists())
+        self.assertFalse((self.tmp / "x.json").exists())
+
+    def test_apply_reads_a_revision_file_of_the_temp_folder_only(self):
+        with mock.patch.object(design_cli.design, "round_dir", return_value=self.repo):
+            code, err, node = self.design("apply", "--revision", str(self.file))
+            self.assertEqual(code, 1)
+            self.assertIn("temp folder", err)
+            node.assert_not_called()
+            own = self.temp / "rev.json"
+            own.write_text("{}", encoding="utf-8")
+            code, err, node = self.design("apply", "--revision", str(own))
+        self.assertEqual(code, 0, err)
+        node.assert_called_once()
+
+    def test_check_and_shoot_take_files_of_the_clone_only(self):
+        (self.repo / "link.json").symlink_to(self.file)
+        for command in ("check", "shoot"):
+            for path in (self.file, self.repo / "link.json", self.repo / ".." / "text.md"):
+                with self.subTest(command=command, path=path):
+                    code, err, node = self.design(command, str(path))
+                    self.assertEqual(code, 1)
+                    self.assertIn("this clone", err)
+                    node.assert_not_called()
+        own = self.repo / "design.json"
+        own.write_text("{}", encoding="utf-8")
+        code, err, node = self.design("check", str(own))
+        self.assertEqual(code, 0, err)
+        node.assert_called_once()
+
+    def test_outside_a_job_check_takes_any_file(self):
+        with outside_a_job():
+            code, err, node = self.design("check", str(self.file))
+        self.assertEqual(code, 0, err)
+        node.assert_called_once()
+
+
+class MergeOptionsTest(JobTestCase):
+    """P2: a job merges the way the orchestrate step does."""
+
+    def test_other_options_are_refused_before_anything_is_read(self):
+        for argv in (("--method", "merge"), ("--method", "rebase"), ("--method", "squash", "--ci-only"),
+                     ("--method", "squash", "--ci"), ("--method", "merge", "--ci-only", "--delete-branch")):
+            with self.subTest(argv=argv):
+                code, out, err = self.run_cli(pr, "merge", "5", *argv)
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("in a console job", err)
+        self.api.assert_not_called()
+        self.assertEqual(self.fake.seen, [])
+
+    def test_the_steps_own_merge_still_reaches_the_gate(self):
+        info = {"number": 5, "base": "dev", "head": "feature/tc-412-x", "head_sha": "a" * 40, "head_repo": REPO}
+        with mock.patch.object(pr, "view", return_value=info), \
+                mock.patch.object(pr, "gate", return_value={"passed": False, "missing": ["QA"]}) as gate:
+            code, _, err = self.run_cli(pr, "merge", "5", "--method", "squash", "--delete-branch")
+        self.assertEqual(code, 1)
+        self.assertIn("QA", err)
+        gate.assert_called_once()
+
+    def test_outside_a_job_ci_only_is_judged_as_before(self):
+        info = {"number": 5, "base": "dev", "head": "feature/x", "head_sha": "a" * 40, "head_repo": REPO}
+        with outside_a_job(), mock.patch.object(pr, "view", return_value=info), \
+                mock.patch.object(pr, "changed_files", return_value=[]):
+            code, _, err = self.run_cli(pr, "merge", "5", "--method", "merge", "--ci-only")
+        self.assertEqual(code, 1)
+        self.assertIn("--ci-only refused", err)
+
+
+class TaskBranchTest(JobTestCase):
+    """P5: a task job pushes its own item's branch and opens the pull request into the base it was given."""
+
+    GIVEN = {"base": "dev", "branchPrefix": "feature", "pr": None}
+
+    def setUp(self):
+        super().setUp()
+        pulls = mock.patch.object(pr.gh, "api_list", return_value=[])
+        self.pulls = pulls.start()
+        self.addCleanup(pulls.stop)
+
+    def push(self, branch):
+        with mock.patch.object(pr, "push", return_value={"branch": branch}) as push:
+            code, _, err = self.run_cli(pr, "push", "--branch", branch)
+        self.assertEqual(push.called, code == 0)
+        return code, err
+
+    def create(self, base, head):
+        self.api.reset_mock()
+        code, _, err = self.run_cli(pr, "create", "--base", base, "--head", head, "--title", "t", "--body", "b")
+        self.assertEqual(self.api.called, code == 0)
+        return code, err
+
+    def test_the_branch_of_the_jobs_item_is_pushed(self):
+        self.serve_job(payload=self.GIVEN)
+        self.serve_item()
+        for branch in ("feature/tc-412-export", "feature/412-export"):
+            with self.subTest(branch=branch):
+                code, err = self.push(branch)
+                self.assertEqual(code, 0, err)
+
+    def test_any_other_branch_is_refused(self):
+        self.serve_job(payload=self.GIVEN)
+        self.serve_item()
+        for branch in ("feature/tc-413-export", "feature/st-412-export", "feature/export", "feature/tc-4120-export",
+                       "fix/tc-412-export", "hotfix/tc-412-export", "docs/tc-412-export"):
+            with self.subTest(branch=branch):
+                code, err = self.push(branch)
+                self.assertEqual(code, 1)
+                self.assertIn("TC-412", err)
+
+    def test_a_branch_checked_out_without_the_option_is_held_to_the_same_rule(self):
+        self.serve_job(payload=self.GIVEN)
+        self.serve_item()
+        with mock.patch.object(pr, "current_branch", return_value="feature/tc-413-x"), \
+                mock.patch.object(pr, "push") as push:
+            code, _, err = self.run_cli(pr, "push")
+        self.assertEqual(code, 1, err)
+        push.assert_not_called()
+
+    def test_a_rework_pushes_the_head_of_a_pull_request_linked_to_the_item(self):
+        self.serve_job(payload=dict(self.GIVEN, pr=57))
+        self.serve_item()
+        self.pulls.return_value = [{"number": 57, "head": {"ref": "fix/old-name", "repo": {"full_name": REPO}}}]
+        for linked, expected in (([412], 0), ([413], 1), ([], 1)):
+            with self.subTest(linked=linked), mock.patch.object(
+                    pr.console, "pr_items", return_value={"items": [{"number": n} for n in linked]}):
+                self.assertEqual(self.push("fix/old-name")[0], expected)
+        self.pulls.return_value[0]["head"]["repo"] = {"full_name": "someone/tc"}
+        with mock.patch.object(pr.console, "pr_items", return_value={"items": [{"number": 412}]}):
+            self.assertEqual(self.push("fix/old-name")[0], 1)
+
+    def test_the_pull_request_goes_into_the_base_the_console_gave(self):
+        self.serve_job(payload=self.GIVEN)
+        self.serve_item()
+        self.assertEqual(self.create("dev", "feature/tc-412-x")[0], 0)
+        for base, head in (("main", "feature/tc-412-x"), ("stage", "feature/tc-412-x"), ("other", "feature/tc-412-x"),
+                           ("dev", "feature/tc-413-x"), ("dev", "someone:feature/tc-412-x")):
+            with self.subTest(base=base, head=head):
+                code, err = self.create(base, head)
+                self.assertEqual(code, 1)
+                self.assertIn("task job", err)
+
+    def test_without_a_payload_main_is_for_a_production_bug_only(self):
+        self.serve_job()
+        self.serve_item()
+        self.assertEqual(self.create("dev", "feature/tc-412-x")[0], 0)
+        self.assertEqual(self.create("stage", "fix/tc-412-x")[0], 0)
+        self.assertEqual(self.create("stage", "feature/tc-412-x")[0], 1)
+        self.assertEqual(self.create("main", "hotfix/tc-412-x")[0], 1)
+
+    def test_a_hotfix_item_goes_into_main(self):
+        self.serve_job()
+        self.serve_item(kind="bug", severity="critical", flags=["in-production", "sev:critical"])
+        self.assertEqual(self.create("main", "hotfix/tc-412-x")[0], 0)
+        self.assertEqual(self.create("main", "feature/tc-412-x")[0], 1)
+        self.assertEqual(self.create("dev", "hotfix/tc-412-x")[0], 1)
+
+    def test_a_job_the_console_does_not_answer_for_pushes_nothing(self):
+        self.fake.on("GET", f"{P}/jobs/{JOB}",
+                     (404, {"type": "job-not-found", "title": "Not Found", "status": 404}, {}))
+        code, err = self.push("feature/tc-412-x")
+        self.assertEqual(code, 1, err)
+
+    def test_a_task_of_no_single_item_pushes_nothing(self):
+        self.serve_job(items=(412, 413))
+        self.assertEqual(self.push("feature/tc-412-x")[0], 1)
+
+    def test_another_kind_and_a_run_outside_a_job_push_as_before(self):
+        self.serve_job(kind="slot-dev", role="orchestrator")
+        self.assertEqual(self.push("chore/anything")[0], 0)
+        seen = len(self.fake.seen)
+        with outside_a_job():
+            self.assertEqual(self.push("chore/anything")[0], 0)
+            self.assertEqual(self.create("main", "chore/anything")[0], 0)
+        self.assertEqual(len(self.fake.seen), seen)
+
+
+class SkillTextTest(unittest.TestCase):
+    """The job skills name files that exist in the vendored copy, and commands the scripts accept in a job."""
+
+    JOB_SKILLS = ("orchestrate", "review", "task", "design-revision", "pm-chat")
+
+    def test_every_agent_file_a_vendored_document_names_exists(self):
+        rendered = vendoring.render(ROOT, "0.0.0")
+        named = 0
+        for rel, data in rendered.items():
+            if rel.endswith(".md") and rel != f"{vendoring.HOME}/CHANGELOG.md":
+                for path in re.findall(r"\.claude/(?:product-team/)?agents/[a-z-]+\.md", data.decode("utf-8")):
+                    named += 1
+                    self.assertIn(path, rendered, rel)
+        self.assertGreater(named, 0)
+
+    def test_a_job_skill_and_a_role_agent_pass_text_on_standard_input(self):
+        files = [ROOT / "skills" / name / "SKILL.md" for name in self.JOB_SKILLS]
+        files += sorted((ROOT / "agents").glob("*.md"))
+        for path in files:
+            for option in re.findall(r"--(?:body|question)-file\s+(\S+)", path.read_text(encoding="utf-8")):
+                with self.subTest(file=path.relative_to(ROOT), option=option):
+                    self.assertEqual(option.strip("`,;.…"), "-")
+
+
+if __name__ == "__main__":
+    unittest.main()

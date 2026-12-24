@@ -29,7 +29,7 @@ explicit error handling, tests when the change warrants it.
 6. Commit with `${CLAUDE_PLUGIN_ROOT}/scripts/pr commit -m "…"` and push with
    `${CLAUDE_PLUGIN_ROOT}/scripts/pr push --branch <branch>` — never a bare `git commit`/`git push`: with the
    team's GitHub App configured they commit and push as its bot — and open a PR to the base branch with
-   `${CLAUDE_PLUGIN_ROOT}/scripts/pr create --base <base> --head <branch> --title … --body-file …`
+   `${CLAUDE_PLUGIN_ROOT}/scripts/pr create --base <base> --head <branch> --title … --body-file -`, the body on standard input
    (GitHub REST; do not rely on the `gh` CLI) with `Closes #<issue>`, a short summary, and a **How it was
    verified** section with the end-to-end evidence from step 5 (docs, CI or config-only changes: how you checked
    them). QA treats a behaviour change without that evidence as an unmet criterion.

@@ -21,7 +21,8 @@
                               screenshots `shoot` owns
   design outcome (--applied SHA | --question-file F)
                               answer the revision (`POST …/revisions/:id/outcome`): the commit that carries it, or one
-                              question to the owner (one paragraph, at most 2000 characters)
+                              question to the owner (one paragraph, at most 2000 characters); `-` reads standard
+                              input, the only form a console job takes
   design pick N VARIANT [--round vK]
                               the owner's pick of a directions round (G2): `picked` in design.json, or on the
                               screens.json entries of an older screenshot round (its screenshots stay)
@@ -44,7 +45,7 @@ sys.dont_write_bytecode = True  # the vendored copy lives in the product repo: n
 
 HERE = Path(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, str(HERE))
-from ptlib import console, design  # noqa: E402
+from ptlib import console, design, joblimits  # noqa: E402
 from ptlib.console import ConsoleError  # noqa: E402
 
 NODE_TIMEOUT = 600
@@ -114,7 +115,8 @@ def cmd_revision(args) -> int:
     rev = design.revision(t["issue"], t["revision"])
     if rev["round"] != t["round"]:
         raise ConsoleError(f"the revision is for {rev['round']}, the job for {t['round']}", type="unexpected-answer")
-    path = Path(args.out).resolve() if args.out else default_revision_file(t["revision"])
+    path = joblimits.temp_file(args.out, tempfile.gettempdir(), "--out") if args.out \
+        else default_revision_file(t["revision"])
     root = repo_root().resolve()
     if path == root or root in path.parents:
         raise ConsoleError("the revision file goes outside the repository: it is never committed",
@@ -153,13 +155,16 @@ def cmd_locate(_args) -> int:
 def cmd_apply(args) -> int:
     t = target()
     doc = design.round_dir(repo_root(), t["issue"], t["round"]) / design.DESIGN_DOC_FILE
-    revision_file = Path(args.revision).resolve() if args.revision else default_revision_file(t["revision"])
+    revision_file = joblimits.temp_file(args.revision, tempfile.gettempdir(), "--revision") if args.revision \
+        else default_revision_file(t["revision"])
     if not revision_file.is_file():
         raise ConsoleError(f"no revision file at {revision_file}: run `design revision` first", type="input-invalid")
     return node(["apply", str(doc), str(revision_file)], doc.parent)
 
 
 def cmd_check(args) -> int:
+    for f in args.files:
+        joblimits.clone_file(f, repo_root())
     files = [str(Path(f).resolve()) for f in args.files] if args.files else [str(round_doc())]
     return node(["check", *files], Path.cwd())
 
@@ -168,6 +173,8 @@ def cmd_shoot(args) -> int:
     # Absolute but never resolved: a link on the way to the round stays visible to both checks.
     doc = Path(os.path.abspath(args.file)) if args.file else round_doc()
     root = repo_root()
+    if args.file:
+        joblimits.clone_file(args.file, root)
     design.check_shoot_folder(root, doc.parent)
     home = design.playwright_home(root)
     if home is None:
@@ -218,14 +225,13 @@ def cmd_outcome(args) -> int:
     t = target()
     question = None
     if args.question_file:
-        data = Path(args.question_file).read_bytes()
-        if len(data) > 4 * design.QUESTION_MAX:
-            raise ConsoleError("the question file is too large", type="input-invalid", field="question.text")
         try:
-            question = data.decode("utf-8").strip()
+            question = joblimits.read_text(args.question_file, "--question-file").strip()
         except UnicodeDecodeError:
             raise ConsoleError("the question file is not UTF-8 text", type="input-invalid",
                                field="question.text") from None
+        if len(question.encode("utf-8")) > 4 * design.QUESTION_MAX:
+            raise ConsoleError("the question file is too large", type="input-invalid", field="question.text")
     answered = design.outcome(t["issue"], t["revision"], commit=args.applied, question=question)
     out({"revision": answered["id"], "state": answered["state"], "issue": answered["issue"],
          "round": answered["round"]})
@@ -275,6 +281,9 @@ def main(argv=None) -> int:
         meaning = design.revision_refusal(exc)
         print(f"design {args.cmd}: {meaning or exc}", file=sys.stderr)
         return exc.exit_code
+    except joblimits.JobLimit as exc:
+        print(f"design {args.cmd}: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

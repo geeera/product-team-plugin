@@ -1,0 +1,160 @@
+"""What the scripts accept inside a console job (team-console#1567).
+
+The runner lets a job call these scripts by prefix, with any arguments, so the arguments are held here: long text comes
+on standard input, files stay where the job's own files are, and `pr commit`, `pr merge`, `pr push` and `pr create`
+take what the job skills use. Outside a job nothing here refuses anything.
+"""
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import console, gh, picker, review, teamconfig
+
+STDIN = "-"
+MERGE_METHOD = "squash"
+
+
+class JobLimit(ValueError):
+    """A call the scripts refuse in a console job; the text says what to use instead."""
+
+
+def in_job() -> bool:
+    return teamconfig.in_job() or bool(os.environ.get("TC_JOB_ID", "").strip())
+
+
+# Text
+
+def read_text(path: str, option: str) -> str:
+    """The text `option` names: `-` is standard input; a path is read outside a console job only. OSError as open()."""
+    if path == STDIN:
+        data = sys.stdin.buffer.read()
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise JobLimit(f"{option} -: the text on standard input is not UTF-8") from None
+    if in_job():
+        raise JobLimit(f"{option} takes `-` in a console job: pass the text on standard input")
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+# Files
+
+def _inside(path: Path, root: Path) -> bool:
+    return root in path.parents
+
+
+def temp_file(path: str, temp: str, option: str) -> Path:
+    """`path` with every link resolved; in a console job it must then lie in the job's temp folder."""
+    resolved = Path(path).resolve()
+    if in_job() and not _inside(resolved, Path(temp).resolve()):
+        raise JobLimit(f"{option} names a file outside the temp folder: in a console job leave it out, or name one "
+                       "there")
+    return resolved
+
+
+def clone_file(path: str, root: Path) -> None:
+    """Refuse, in a console job, a file that is not in this clone once every link is resolved."""
+    if in_job() and not _inside(Path(path).resolve(), root.resolve()):
+        raise JobLimit(f"{path} is not a file of this clone: in a console job only the clone's own files are taken")
+
+
+# `pr commit` and `pr merge`
+
+_COMMIT_FLAGS = {"-a", "--all", "-q", "--quiet", "--amend", "--no-edit", "--allow-empty"}
+_SHORT_MESSAGE = re.compile(r"-[aq]*m(.*)", re.DOTALL)
+
+
+def check_commit(args: List[str]) -> None:
+    if not in_job():
+        return
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            return  # only paths follow
+        short = _SHORT_MESSAGE.fullmatch(arg)
+        if arg == "--message" or (short and not short.group(1)):
+            i += 1
+            if i == len(args):
+                raise JobLimit(f"pr commit: {arg} needs the message")
+        elif not (short or arg.startswith("--message=") or arg in _COMMIT_FLAGS):
+            raise JobLimit(f"pr commit: {arg.split('=', 1)[0]} is not taken in a console job: give the message with "
+                           f"-m; besides it only {', '.join(sorted(_COMMIT_FLAGS))} and paths after `--`")
+        i += 1
+
+
+def check_merge(method: str, ci_only: bool) -> None:
+    if in_job() and (ci_only or method != MERGE_METHOD):
+        raise JobLimit(f"pr merge: in a console job only `--method {MERGE_METHOD}`, with or without --delete-branch, "
+                       "behind the review gate")
+
+
+# `pr push` and `pr create` of a `task` job
+
+def task_job() -> Optional[Dict[str, Any]]:
+    """`{number, key, issue, given}` of a `task` job's one item; None outside a job and for every other kind. A job or
+    an item that cannot be read raises ConsoleError: the caller then pushes nothing."""
+    if not in_job():
+        return None
+    dto = console.job(console.job_id())
+    if dto["kind"] != "task":
+        return None
+    if len(dto["items"]) != 1:
+        raise JobLimit("this task job does not name exactly one item: nothing is pushed or opened")
+    number = dto["items"][0]
+    item = console.get_item(number)
+    key = review.item_ref(console.text_of(item, "key") or "")
+    if item.get("number") != number or not key or "-" not in key:
+        raise JobLimit(f"the console's item {number} has no key: nothing is pushed or opened")
+    return {"number": number, "key": key, "issue": console.as_issue(item), "given": console.job_payload(dto) or {}}
+
+
+def _linked_to(repo: str, branch: str, number: int) -> bool:
+    """Whether `branch` is the head of an open pull request of `repo` that the console links to item `number`."""
+    owner = repo.split("/", 1)[0]
+    for pull in gh.api_list(f"repos/{repo}/pulls?state=open&head={owner}:{branch}&per_page=100"):
+        head = pull.get("head") or {}
+        if head.get("ref") == branch and (head.get("repo") or {}).get("full_name") == repo \
+                and any(row.get("number") == number for row in console.pr_items(pull["number"])["items"]):
+            return True
+    return False
+
+
+def check_task_branch(job: Optional[Dict[str, Any]], repo: str, branch: str) -> None:
+    """A task job works on `<prefix>/<its item>-…`, or on the branch of a pull request already linked to its item."""
+    if job is None:
+        return
+    prefix = branch.split("/", 1)[0]
+    given = job["given"]
+    # A rework stays on its pull request's branch, whatever prefix the step named.
+    wanted = [given["branch_prefix"]] if given.get("branch_prefix") and not given.get("pr") \
+        else list(console.CHILD_BRANCH_PREFIXES)
+    if prefix in wanted and review.names_item(review.item_refs(branch, branch_only=True), job["key"]):
+        return
+    if _linked_to(repo, branch, job["number"]):
+        return
+    raise JobLimit(f"this task job is for {job['key']}: it works on {'|'.join(wanted)}/{job['key'].lower()}-<slug>, or "
+                   f"on the branch of a pull request linked to {job['key']}, not on {branch!r}")
+
+
+def check_task_base(job: Optional[Dict[str, Any]], base: str, head: str) -> None:
+    """The base the console gave the task job. While the console does not send it (`console.job_payload`): `main` from
+    hotfix/ for a production bug, else `dev`, or `stage` from fix/ (what `picker` plans)."""
+    if job is None:
+        return
+    given = job["given"].get("base")
+    prefix = head.split("/", 1)[0]
+    if given:
+        allowed = base == given
+    elif picker.is_hotfix(job["issue"]):
+        allowed = (base, prefix) == ("main", "hotfix")
+    else:
+        allowed = base == "dev" or (base, prefix) == ("stage", "fix")
+    if not allowed:
+        raise JobLimit(f"this task job may not open a pull request from {head!r} into {base!r}: the base is "
+                       f"{given or 'the one `backlog next` plans for ' + job['key']}")

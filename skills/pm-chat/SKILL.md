@@ -96,11 +96,12 @@ spaces. The other kinds name `item: N` and `version: V`, and: `item.edit` — on
 `item-kind:`, `severity:` (`none` clears it); `item.plan` — `sprint: S` (`none`: out of the sprint; `S` is `number`
 in `CH progress`) or `move: first|up|down`; `comment.note` — `body:`.
 - **The reply goes before the console decides** whether it runs at once or waits on a card. It names the kind, the
-  task key and title exactly as sent and everything that changes (a severity in the owner's language). Of the
-  text it names only what you wrote (a title, the criteria, a rewrite asked for) and each thing you put into words,
-  left out or added. Text kept as sent goes unmentioned: never «как вы написали», «слово в слово», «без изменений».
-  Then «проверьте карточку ниже», in words true whichever way it goes: «Перенос TC-4 в спринт 2: проверьте карточку ниже». Never «предлагаю» for what
-  the owner ordered, never «создал» or «готово», never play a change down, never urge the owner to confirm.
+  task key and title exactly as sent and everything that changes (a severity in the owner's language). Of the text
+  it names only what you wrote (a title, the criteria, a rewrite asked for) and each thing you put into words, left
+  out or added. Text kept as sent goes unmentioned: never «как вы написали», «слово в слово», «без изменений». Then
+  «проверьте карточку ниже», in words true whichever way it goes: «Перенос TC-4 в спринт 2: проверьте карточку
+  ниже». Never «предлагаю» for what the owner ordered, never «создал» or «готово», never play a change down, never
+  urge the owner to confirm.
 - The printed `outcome`: `executed` → done, the card links it; `proposed` → waits for the owner; `already-open` →
   nothing was sent: `CH reply` pointing at that card; `dismissed` → the owner said no: never offer it or a variant
   again unless a new message asks; `expired` or `stale` → say so and ask whether it is still wanted.

@@ -28,6 +28,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     files of the clone only.
   - In a `task` job `pr push` and `pr create` take only the branch of the job's own item, or of a pull request linked
     to it, and `pr create` only the base the console gave.
+- **Console scripts take the job's identity from the job folder.** In a runner's job the job id, the console socket and
+  the temp folder come from `<runner home>/jobs/<job id>/`, which every runner release makes, and GitHub and ntfy are
+  reached at the scripts' built-in addresses. The environment gives only the token and the project. A runner's job
+  without its folder is refused. Outside a runner's job nothing changes.
 - **The job skills name the role files where they are.** `task`, `review` and `design-revision` pointed at
   `.claude/product-team/agents/`; the vendored files are in `.claude/agents/`.
 

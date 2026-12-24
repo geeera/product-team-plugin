@@ -286,7 +286,11 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
     echo "$token"
   }
   stand_in() {  # job token [role pr head]: starts the stand-in socket for that job; prints its path
-    local sock="$SOCKS/$1.sock" config="$SOCKS/$1.json" ready=""
+    local folder="$SOCKS/jobs/$1" config="$SOCKS/$1.json" ready=""
+    local sock="$folder/sock/tc.sock"
+    # The job folder a runner makes: the scripts take the job's id, socket and temp folder from it (ptlib/jobroot.py).
+    mkdir -p "$folder/sock" "$folder/tmp"
+    [[ -d "$folder/clone" ]] || git clone -q --shared "$ROOT" "$folder/clone"
     python3 -c '
 import json, sys
 job, token, role, pr, head, api, runner, key, project, out = sys.argv[1:11]
@@ -304,17 +308,17 @@ json.dump({"api": api, "project": project, "runner": runner, "runner_key": key, 
   sock_pr() {  # sock token job args…: `pr` as a token-holding job behind its socket, against the GitHub mock
     local sock="$1" token="$2" job="$3"; shift 3
     echo "--- job ${job} over its socket: pr $* ---" >&2
-    env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID -u PT_REVIEW_APP_KEY_FILE \
-      -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock PT_GITHUB_API="http://127.0.0.1:$MOCK_PORT" \
-      PT_REPO=geeera/team-console TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" \
-      TC_JOB_ID="$job" TC_JOB_TOKEN="$token" python3 "$SCRIPTS/pr" "$@"
+    (cd "${sock%/sock/tc.sock}/clone" && env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID \
+      -u PT_REVIEW_APP_KEY_FILE -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock \
+      PT_REPO=geeera/team-console TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
+      python3 "$ROOT/tests/contract/job-run.py" "http://127.0.0.1:$MOCK_PORT" pr "$@")
     local code=$?; echo; return $code
   }
   sock_backlog() {  # sock token job args…
     local sock="$1" token="$2" job="$3"; shift 3
     echo "--- job ${job} over its socket: backlog $* ---"
-    TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
-      python3 "$SCRIPTS/backlog" "$@"
+    (cd "${sock%/sock/tc.sock}/clone" && TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
+      python3 "$SCRIPTS/backlog" "$@")
     echo
   }
 

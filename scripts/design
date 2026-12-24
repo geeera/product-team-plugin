@@ -38,7 +38,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # the vendored copy lives in the product repo: no __pycache__ there
@@ -80,7 +79,7 @@ def target() -> dict:
 def default_revision_file(revision_id: str) -> Path:
     """In a folder only this user may enter, never the shared temp folder itself: nobody else can plant or swap the
     file between `revision` and `apply`."""
-    folder = Path(tempfile.gettempdir()) / f"pt-design-{os.getuid()}"
+    folder = joblimits.temp_folder() / f"pt-design-{os.getuid()}"
     folder.mkdir(mode=0o700, exist_ok=True)
     info = folder.lstat()
     if not folder.is_dir() or folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -115,13 +114,14 @@ def cmd_revision(args) -> int:
     rev = design.revision(t["issue"], t["revision"])
     if rev["round"] != t["round"]:
         raise ConsoleError(f"the revision is for {rev['round']}, the job for {t['round']}", type="unexpected-answer")
-    path = joblimits.temp_file(args.out, tempfile.gettempdir(), "--out") if args.out \
+    path = joblimits.temp_file(args.out, "--out") if args.out \
         else default_revision_file(t["revision"])
     root = repo_root().resolve()
     if path == root or root in path.parents:
         raise ConsoleError("the revision file goes outside the repository: it is never committed",
                            type="input-invalid", field="--out")
-    path.write_text(json.dumps(design.apply_input_of(rev), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    joblimits.write_temp_file(path, "--out" if args.out else "the revision file",
+                              json.dumps(design.apply_input_of(rev), ensure_ascii=False, indent=2) + "\n")
     out({"revision": rev["id"], "issue": rev["issue"], "round": rev["round"], "base_sha": rev["baseSha"],
          "state": rev["state"], "ops": len(rev["ops"]), "comments": rev["comments"], "note": rev["note"],
          "words": rev["words"], "file": str(path),
@@ -155,7 +155,7 @@ def cmd_locate(_args) -> int:
 def cmd_apply(args) -> int:
     t = target()
     doc = design.round_dir(repo_root(), t["issue"], t["round"]) / design.DESIGN_DOC_FILE
-    revision_file = joblimits.temp_file(args.revision, tempfile.gettempdir(), "--revision") if args.revision \
+    revision_file = joblimits.temp_file(args.revision, "--revision") if args.revision \
         else default_revision_file(t["revision"])
     if not revision_file.is_file():
         raise ConsoleError(f"no revision file at {revision_file}: run `design revision` first", type="input-invalid")

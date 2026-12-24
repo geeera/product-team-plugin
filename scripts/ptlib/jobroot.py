@@ -17,7 +17,7 @@ from typing import MutableMapping, Optional
 
 API_URL = "http://tc/api/v1"  # the runner's JOB_API_URL: the host is a name only, the socket is the address
 RUNNER_TOKEN = "tcj_"
-_JOB_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+JOB_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")  # a ULID, like every id of the console
 _TREE_ID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 # In a job these are the scripts' built-in addresses, and nothing here reads the handoff file.
 _DROPPED = ("PT_GITHUB_API", "PT_NTFY_SERVER", "TC_HANDOFF_FILE")
@@ -30,7 +30,7 @@ class JobFolderError(ValueError):
 def folder_of(path: Path) -> Optional[Path]:
     """The job folder `path` (every link resolved) is in, or None."""
     for folder in (path, *path.parents):
-        if folder.parent.name == "jobs" and _JOB_ID.fullmatch(folder.name):
+        if folder.parent.name == "jobs" and JOB_ID.fullmatch(folder.name):
             return folder
     return None
 

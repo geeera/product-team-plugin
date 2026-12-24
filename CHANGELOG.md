@@ -31,13 +31,15 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`
     take only `-`: the text on standard input. `-` now works outside a job too, and the skills and agents use it.
   - `pr commit` takes the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty` and paths
-    after `--`.
+    after `--`. A commit without a message is refused, except `--amend --no-edit`.
   - `pr merge` takes only `--method squash [--delete-branch]`. The stage cut, back-merges and the self-update PR
     (`--ci-only`) are merged outside a console job.
   - `design revision --out` and `design apply --revision` name files of the temp folder only, `design check|shoot`
-    files of the clone only.
+    files of the clone only. The temp folder is the one `TMPDIR` names; without it both refuse, and a link that
+    appears at `--out` before the write is not followed.
   - In a `task` job `pr push` and `pr create` take only the branch of the job's own item, or of a pull request linked
-    to it, and `pr create` only the base the console gave.
+    to it, and `pr create` only the base the console gave. Of the other kinds only `design-revision` pushes.
+  - `slot-pm` and `qa-regression` say which of their steps wait for a run outside a console job.
 - **Console scripts take the job's identity from the job folder.** In a runner's job the job id, the console socket and
   the temp folder come from `<runner home>/jobs/<job id>/`, which every runner release makes, and GitHub and ntfy are
   reached at the scripts' built-in addresses. The environment gives only the token and the project. A runner's job

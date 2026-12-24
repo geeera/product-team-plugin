@@ -6,6 +6,16 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Breaking (script contract): `chat act` reads a plain form, not JSON (team-console#1600).** Under the chat turn's
+  launch flags the Claude CLI (2.1.325, 2.1.326) refuses a quoted here-document with a straight quote or apostrophe
+  inside curly braces, so every JSON action was refused before it reached the script. `chat act --body-file -` now
+  takes `name: value` lines (`kind`, `item`, `version`, `authorised-by`, `sprint`, `move`, `item-kind`, `severity`,
+  `title`; `none` for an empty sprint or severity), then `body:` and `reply:` blocks whose every line is indented by
+  two spaces. Unknown, repeated or missing names, a field after a block and an unindented block line are refused; a
+  line of a block is text whatever it says. The request to the console, the client key and the outcomes are those of
+  the same action in 0.14.0. Migration: none, no released runner allows `chat act` yet. `pm-chat` sends no curly
+  braces, rewrites a text the runner refuses plainly once (saying what was left out), and ends with a reply of
+  letters, digits and simple punctuation if that is refused too.
 - **The scripts take less inside a console job (team-console#1567).** Outside a job nothing is refused that was not
   before. In a job:
   - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`

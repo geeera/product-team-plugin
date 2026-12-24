@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -246,21 +247,143 @@ def action_key(job: str, action: Dict[str, Any]) -> str:
     return f"{job}:a{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
 
 
+# The plain form `chat act` reads (#1600): the Claude CLI under the chat turn's flags refuses a here-document with
+# `{` before `"`, so JSON never reaches this script. `name: value` lines, then the multi-line texts as blocks.
+FIELDS = ("kind", "item", "version", "authorised-by", "sprint", "move", "item-kind", "severity", "title")
+BLOCKS = ("body", "reply")
+BLOCK_INDENT = "  "
+# Which names each kind takes, and which it needs (`body` of a create is optional, of a note required).
+FORM_NAMES = {
+    "item.create": ({"kind", "authorised-by", "item-kind", "severity", "title", "body", "reply"},
+                    {"kind", "authorised-by", "item-kind", "title", "reply"}),
+    "item.edit": ({"kind", "authorised-by", "item", "version", "item-kind", "severity", "title", "body", "reply"},
+                  {"kind", "authorised-by", "item", "version", "reply"}),
+    "item.plan": ({"kind", "authorised-by", "item", "version", "sprint", "move", "reply"},
+                  {"kind", "authorised-by", "item", "version", "reply"}),
+    "comment.note": ({"kind", "authorised-by", "item", "version", "body", "reply"},
+                     {"kind", "authorised-by", "item", "version", "body", "reply"}),
+}
+_FIELD_LINE = re.compile(r"([a-z][a-z-]*):(?: (.*))?\Z")
+_DIGITS = re.compile(r"[0-9]{1,20}\Z")
+
+
+FORM_NAME_OF = {"text.title": "title", "text.body": "body", "change.kind": "item-kind",
+                "change.severity": "severity", "change.sprint": "sprint", "change.move": "move", "target.item": "item",
+                "binding.version": "version", "authorisedBy": "authorised-by"}
+
+
+def parse_form(raw: str) -> Dict[str, str]:
+    """The names and values of the plain form, strictly: `name: value` lines first, then `body:` and `reply:`
+    blocks whose every line starts with two spaces (an empty line is an empty block line). A line in a block can
+    therefore never be read as a field or end the block, whatever it says; an unindented line after a block must
+    be the next block's header, so a forgotten indent is refused, never taken as a field."""
+    values: Dict[str, str] = {}
+    block: Optional[str] = None
+    lines: List[str] = []
+
+    def close() -> None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        while lines and not lines[0].strip():
+            lines.pop(0)
+        if not lines:
+            raise _invalid(block or "action", f"{block}: has no text: indent each of its lines by two spaces")
+        values[block or ""] = "\n".join(lines)
+
+    for number, line in enumerate(raw.split("\n"), start=1):
+        line = line[:-1] if line.endswith("\r") else line
+        if block is not None and (line.startswith(BLOCK_INDENT) or not line.strip()):
+            lines.append(line[len(BLOCK_INDENT):] if line.startswith(BLOCK_INDENT) else "")
+            continue
+        if not line.strip():
+            continue  # a blank line between fields
+        match = _FIELD_LINE.match(line.rstrip())
+        if match is None:
+            where = f"line {number}"
+            if block is not None:
+                raise _invalid(where, f"{where} is not indented: every line of {block}: starts with two spaces")
+            raise _invalid(where, f"{where} is not a `name: value` line")
+        name, value = match.group(1), (match.group(2) or "").strip()
+        if name not in FIELDS + BLOCKS:
+            raise _invalid(name, f"{name}: is not a name of the form; the names are {', '.join(FIELDS + BLOCKS)}")
+        if name in values or name == block:
+            raise _invalid(name, f"{name}: is given twice")
+        if name in BLOCKS:
+            if value:
+                raise _invalid(name, f"{name}: stands alone on its line; its text follows, each line indented by two "
+                                     "spaces")
+            if block is not None:
+                close()
+            block, lines = name, []
+            continue
+        if block is not None:
+            raise _invalid(name, f"{name}: comes after a block; the `name: value` lines come before body: and reply:")
+        if not value:
+            raise _invalid(name, f"{name}: has no value")
+        values[name] = value
+    if block is not None:
+        close()
+    return values
+
+
+def _number(values: Dict[str, str], name: str) -> int:
+    value = values[name]
+    if name == "item" and console.is_item_ref(value):
+        return console.item_number_of(value)
+    if not _DIGITS.match(value):
+        raise _invalid(name, f"{name}: must be a number")
+    return int(value)
+
+
+def action_of_form(values: Dict[str, str]) -> Dict[str, Any]:
+    """The `POST …/chat/actions` members a parsed form names; `check_action` then judges them as before."""
+    kind = values.get("kind")
+    if kind not in FORM_NAMES:
+        raise _invalid("kind", f"kind: is one of {', '.join(ACTION_KINDS)}")
+    allowed, required = FORM_NAMES[kind]
+    extra = sorted(set(values) - allowed)
+    if extra:
+        raise _invalid(extra[0], f"{kind} takes no {', '.join(n + ':' for n in extra)}")
+    missing = sorted(required - set(values))
+    if missing:
+        raise _invalid(missing[0], f"{kind} needs {', '.join(n + ':' for n in missing)}")
+    action: Dict[str, Any] = {"kind": kind, "authorisedBy": values["authorised-by"], "reply": values["reply"]}
+    if kind == "item.create":
+        action["target"], action["binding"] = {}, {}
+    else:
+        action["target"] = {"item": _number(values, "item")}
+        action["binding"] = {"version": _number(values, "version")}
+    text = {k: values[k] for k in ("title", "body") if k in values}
+    if text:
+        action["text"] = text
+    change: Dict[str, Any] = {}
+    if "item-kind" in values:
+        change["kind"] = values["item-kind"]
+    if "severity" in values:
+        change["severity"] = None if values["severity"] == "none" else values["severity"]
+    if "sprint" in values:
+        change["sprint"] = None if values["sprint"] == "none" else _number(values, "sprint")
+    if "move" in values:
+        change["move"] = values["move"]
+    if change or kind == "item.plan":
+        action["change"] = change
+    return action
+
+
 def act(raw: str) -> Dict[str, Any]:
     """Posts one chat action and says what the console made of it: `executed` (with the item's key and link),
     `proposed` (a card the owner confirms), or `already-open` (the same card was open: nothing written, the reply
     not sent). `reply_sent` says whether the reply went into the thread with it."""
+    parsed = action_of_form(parse_form(raw))
     try:
-        parsed = json.loads(raw)
-    except ValueError:
-        raise _invalid("action", "standard input is not JSON: send one JSON object") from None
-    except RecursionError:
-        raise _invalid("action", "standard input is nested too deeply: send one flat JSON object") from None
-    try:
-        json.dumps(parsed, ensure_ascii=False).encode("utf-8")
-    except UnicodeEncodeError:
-        raise _invalid("action", "a text holds a lone surrogate (\\ud800-\\udfff): send real characters only") from None
-    action = check_action(parsed)
+        action = check_action(parsed)
+    except ConsoleError as exc:
+        # The judgement speaks the request's member names; the PM wrote the form's.
+        name = FORM_NAME_OF.get(exc.field or "", exc.field)
+        detail = exc.detail
+        for member, form_name in FORM_NAME_OF.items():
+            detail = detail.replace(member, f"{form_name}:")
+        raise _invalid(name or "action", detail) from None
     body = dict(action, clientKey=action_key(own_job_id(), action))
     status, dto, headers = console.request_with_status("POST", console.project_path("chat", "actions"), body)
     if not isinstance(dto, dict) or not console.is_ulid(dto.get("id")) or not isinstance(dto.get("state"), str) \

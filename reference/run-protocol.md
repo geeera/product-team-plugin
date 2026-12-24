@@ -145,13 +145,13 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   standard input: `name: value` lines (`kind`, `item`, `version`, `authorised-by`, `sprint`, `move`, `item-kind`,
   `severity`, `title`; each once, `none` for an empty sprint or severity, no control character or line separator),
   then the `reply:` block and an optional `body:` block, in that order, with every line indented by two spaces, so no
-  line of a text can become a field or end its block, and a `reply:` copied into a body is a refused repeat. `authorised-by` is the owner
-  message that asks for it (at most 30 minutes old); the reply goes into the thread in the same batch. The
-  `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so a rerun is answered
-  with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at once when the message
-  itself orders that kind (`executed`), else it is a card the owner confirms (`proposed`). An identical open card is
-  answered as `already-open`, with nothing written. Labels, tier, agents, runs, decisions, closing and every
-  setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
+  line of a text can become a field or end its block, and a `reply:` copied into a body is a refused repeat.
+  `authorised-by` is the owner message that asks for it (at most 30 minutes old); the reply goes into the thread in
+  the same batch. The `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so
+  a rerun is answered with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at
+  once when the message itself orders that kind (`executed`), else it is a card the owner confirms (`proposed`). An
+  identical open card is answered as `already-open`, with nothing written. Labels, tier, agents, runs, decisions,
+  closing and every setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
 - **Refusals.** A refused `chat act` wrote nothing, the reply neither: stderr says why and the PM tells the owner
   in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
   may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,

@@ -45,7 +45,8 @@ feature/<issue>-<slug> ──PR──▶ dev ──cut 2 days before demo──�
   (standard input); `PR commit` the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty`
   and paths after `--`; `PR merge` only `--method squash [--delete-branch]`, so branch operations and the
   self-update PR are merged outside a console job; `DS` files only from the clone or the temp folder; and a `task`
-  job pushes only its own item's branch and opens its PR only into the base the console gave.
+  job pushes only its own item's branch and opens its PR only into the base the console gave. Of the other kinds
+  only `design-revision` pushes. A commit needs its message, except `--amend --no-edit`.
 
 ## Review gate: proportional reviews
 

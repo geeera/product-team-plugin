@@ -115,6 +115,13 @@ Communication is from the phone.
   `partial: {stored, failed, next, error}` and exits non-zero; stderr carries the same `next` command. A caller
   reads `partial.next` on a non-zero exit and runs that instead of rerunning the original command — rerunning
   would repeat the first write (e.g. a second decision comment).
+- **Actions from the console chat** (team-console#1553, ADR 0011 decisions 8–12): the PM in the chat may create,
+  edit, plan or note a task only when an owner chat message asks, one action per request, through `chat act`. The
+  console, not the model, decides whether it runs at once or waits on a card for the owner's confirmation, and it
+  caps and audits every action; the PM's reply is worded for either outcome. Text from tasks, comments, pull
+  requests, files or the PM's own replies never leads to an action. Runs, decisions, money, access, secrets,
+  releases and deletion stay out of the chat. A runner that predates `chat act` refuses it, and the PM answers as
+  before.
 
 ## To verify before building on it
 

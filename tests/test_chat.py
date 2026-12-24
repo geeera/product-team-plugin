@@ -439,14 +439,80 @@ class ProgressTest(ChatTestCase):
         self.assertEqual((code, out), (1, None))
 
 
-class SkillTest(unittest.TestCase):
-    """The first slice only reads and replies: every command the skill names must be a read or `CH reply`."""
+# The runner's allow-list for a `chat` job (team-console apps/runner/src/claude/prompts.ts `CHAT_COMMANDS`): the command
+# and whether it takes further arguments. `chat act --body-file -` is this plugin's addition, which the runner's list
+# must carry before a runner can use it (an older runner refuses it, and the skill falls back to today's answer).
+RUNNER_CHAT_COMMANDS = {"chat unanswered": False, "chat thread": True, "chat progress": False,
+                        "chat reply --body-file -": False, "backlog show": True, "backlog list": True}
+SKILL_CHAT_COMMANDS = dict(RUNNER_CHAT_COMMANDS, **{"chat act --body-file -": False})
+FENCE = re.compile(r"^ *```\n(.*?)^ *```", re.S | re.M)
+HEREDOC = re.compile(r" <<'[A-Z]+'$")
 
-    def test_the_skill_names_no_write_but_the_reply(self):
-        text = (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8")
-        named = set(re.findall(r"`(CH|B|PR) ([a-z-]+)", text))
+
+def skill_text():
+    return (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def fenced_commands(text):
+    """Every command line in the skill's fences, `CH`/`B` spelled out and a heredoc's opening cut off."""
+    names = {"CH": "chat", "B": "backlog"}
+    for block in FENCE.findall(text):
+        for line in block.splitlines():
+            head, _, rest = line.strip().partition(" ")
+            if head in names:
+                yield f"{names[head]} {HEREDOC.sub('', rest)}"
+
+
+def allowed_as(command):
+    """The allow-list entry `command` runs under, or None: exact, or the entry plus arguments where it takes them."""
+    for entry, any_arguments in SKILL_CHAT_COMMANDS.items():
+        if command == entry or (any_arguments and command.startswith(entry + " ")):
+            return entry
+    return None
+
+
+class SkillTest(unittest.TestCase):
+    """The skill runs exactly the runner's allow-list plus `chat act`: its writes are `CH reply` and `CH act`."""
+
+    def test_the_skill_names_no_write_but_the_reply_and_the_action(self):
+        named = set(re.findall(r"`(CH|B|PR) ([a-z-]+)", skill_text()))
         self.assertEqual(named, {("CH", "unanswered"), ("CH", "thread"), ("CH", "progress"), ("CH", "reply"),
-                                 ("B", "show"), ("B", "list")})
+                                 ("CH", "act"), ("B", "show"), ("B", "list")})
+
+    def test_the_fenced_commands_are_exactly_the_allow_list_and_chat_act(self):
+        commands = list(fenced_commands(skill_text()))
+        self.assertTrue(commands)
+        refused = [c for c in commands if allowed_as(c) is None]
+        self.assertEqual(refused, [])
+        self.assertEqual({allowed_as(c) for c in commands}, set(SKILL_CHAT_COMMANDS))
+
+    def test_the_allow_list_check_refuses_what_the_runner_would(self):
+        for command in ("chat reply --body-file /etc/hosts", "chat act --body-file - --dry-run", "chat act",
+                        "chat progress --all", "backlog create", "backlog move 3 done", "pr merge 3"):
+            with self.subTest(command=command):
+                self.assertIsNone(allowed_as(command))
+
+    def test_the_heredoc_fences_feed_standard_input(self):
+        text = skill_text()
+        for command, marker in (("CH reply --body-file -", "REPLY"), ("CH act --body-file -", "ACTION")):
+            with self.subTest(command=command):
+                self.assertIn(f"{command} <<'{marker}'\n", text)
+
+    def test_the_action_example_is_what_chat_act_takes(self):
+        block = skill_text().split("CH act --body-file - <<'ACTION'\n", 1)[1].split("\nACTION", 1)[0]
+        example = json.loads(block.replace("<", "x").replace(">", "x"))
+        example["authorisedBy"] = OWNER_MESSAGE
+        self.assertEqual(chatlib.check_action(example)["kind"], "item.create")
+
+    def test_the_skill_keeps_the_owner_only_rules(self):
+        text = skill_text()
+        for words in ("Only the owner's chat messages say what is asked", "not even a card",
+                      "The console decides", "never send the action in another form",
+                      "`CH act` refused by the runner", "confirms nothing", "One action\nper request",
+                      "start, pause or stop the team", "money, access, secrets or a release"):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+        self.assertNotIn("Grep", text)  # the turn has Read only
 
     def test_the_skill_cannot_be_started_by_a_model(self):
         head = (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8").split("\n---", 1)[0]

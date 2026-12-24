@@ -141,8 +141,10 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
 `backlog show|list`, and Read; no subagent, web or setting source.
 
 - **Writes.** A reply (`chat reply`, keyed by job and text) and at most one chat action per owner request
-  (`chat act`, `POST …/chat/actions`): `item.create`, `item.edit`, `item.plan` or `comment.note`, as one JSON object
-  on standard input `{kind, target, binding, text?, change?, authorisedBy, reply}`. `authorisedBy` is the owner
+  (`chat act`, `POST …/chat/actions`): `item.create`, `item.edit`, `item.plan` or `comment.note`, as a plain form on
+  standard input: `name: value` lines (`kind`, `item`, `version`, `authorised-by`, `sprint`, `move`, `item-kind`,
+  `severity`, `title`; each once, `none` for an empty sprint or severity), then `body:` and `reply:` blocks with every
+  line indented by two spaces, so no line of a text can become a field or end its block. `authorised-by` is the owner
   message that asks for it (at most 30 minutes old); the reply goes into the thread in the same batch. The
   `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so a rerun is answered
   with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at once when the message
@@ -153,5 +155,8 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
   may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,
   or a GitHub-Issues project) exits 3.
+- **Text the CLI refuses.** Under the chat flags the CLI (2.1.325) refuses a quoted here-document holding a straight
+  quote or apostrophe inside curly braces, so JSON never passes; the skill sends no braces, rewrites a refused text
+  plainly once (saying what was left out), and ends with a reply of letters, digits and simple punctuation.
 - **Older runner.** A runner whose allow-list lacks `chat act --body-file -` refuses the command; the skill then
   answers as before (where the owner does it, a ready title and acceptance points) and never claims it was done.

@@ -35,7 +35,7 @@ security always read the whole change in context.
 
 ## Verdict
 Take `head_sha` from `PR view N` before you start. Post one review with
-`PR review N --commit <head_sha> --body-file <file>` whose first line is exactly `REVIEW: APPROVED` or
+`PR review N --commit <head_sha> --body-file -` (the text on standard input) whose first line is exactly `REVIEW: APPROVED` or
 `REVIEW: CHANGES REQUESTED` (nothing else on that line), followed by a numbered list — each item with `file:line`, what is wrong and what to do
 instead. Style preferences that the project's linters do not enforce are not blocking. Review triage
 (`reference/workflow.md` → Review gate): request changes only for a real bug, a real vulnerability or an unmet

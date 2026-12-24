@@ -22,7 +22,7 @@ data model within the approved scope), order of work inside the sprint, how to f
 which free-tier service to propose first. Decide with the owner's interests in mind (the $0 budget, reversibility,
 the stack decision), then record it:
 
-- small: `backlog decide N --body-file <why>` on the issue it belongs to (label `team-decided`, listed in the owner's
+- small: `backlog decide N --body-file -` (the why on standard input) on the issue it belongs to (label `team-decided`, listed in the owner's
   daily digest as FYI; the owner reverses it with `/reject why`);
 - significant or hard to reverse: a decision record in the project's `decisions_dir`, linked from the issue.
 
@@ -48,7 +48,7 @@ Mixing the two gives the owner the wrong buttons.
 
 ## How to ask
 
-`backlog create --kind question --owner-category <c> --ask "<one line>" --title … --body-file …`
+`backlog create --kind question --owner-category <c> --ask "<one line>" --title … --body-file -`
 
 - The **ask line** is what the owner reads first, in the owner's language (`owner.language`), and names the
   command that answers it: "`/approve` to use Cloudflare R2 (free, recommended) · `/reject why` to keep SeaweedFS".

@@ -32,9 +32,9 @@ blocked (step 4).
 
 | `role` | agent file |
 | --- | --- |
-| `dev` | `${CLAUDE_PLUGIN_ROOT}/agents/fullstack-dev.md` |
-| `dev-light` | `${CLAUDE_PLUGIN_ROOT}/agents/fullstack-dev-light.md` |
-| `dev-heavy` | `${CLAUDE_PLUGIN_ROOT}/agents/fullstack-dev-heavy.md` |
+| `dev` | `.claude/agents/fullstack-dev.md` |
+| `dev-light` | `.claude/agents/fullstack-dev-light.md` |
+| `dev-heavy` | `.claude/agents/fullstack-dev-heavy.md` |
 
 Read that file and follow its *Procedure*, *Limits* and *Untrusted content* for item `N`, with these job
 specifics:
@@ -45,8 +45,12 @@ specifics:
   `origin/<base>`. A rework (`pr` set) continues on the PR's head branch and first merges the latest base into
   it — never a force-push.
 - Commit with `PR commit -m "…"`, push with `PR push --branch <branch>`, open the PR with `PR create --base <base>
-  --head <branch> --title … --body-file …`; the body says `Closes <KEY>` (the item's key, e.g. `Closes TC-412`)
+  --head <branch> --title … --body-file -` with the body on standard input (`<<'BODY'` … `BODY`; a job takes no file path here);
+  the body says `Closes <KEY>` (the item's key, e.g. `Closes TC-412`)
   and has the evidence block below.
+- In a job `PR push` takes only this item's branch (or the branch of a PR linked to it), `PR create` only the base
+  you were given, and `PR commit` its message with `-m` only. A refusal means the branch or the base is wrong: fix
+  that, never look for another way to push.
 - A comment on the item is `B comment N --body "**Developer note** …"`.
 
 ### Evidence block (PR body)

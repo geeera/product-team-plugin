@@ -14,6 +14,20 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   what to do next and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
   copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
   **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
+- **The scripts take less inside a console job (team-console#1567).** Outside a job nothing is refused that was not
+  before. In a job:
+  - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`
+    take only `-`: the text on standard input. `-` now works outside a job too, and the skills and agents use it.
+  - `pr commit` takes the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty` and paths
+    after `--`.
+  - `pr merge` takes only `--method squash [--delete-branch]`. The stage cut, back-merges and the self-update PR
+    (`--ci-only`) are merged outside a console job.
+  - `design revision --out` and `design apply --revision` name files of the temp folder only, `design check|shoot`
+    files of the clone only.
+  - In a `task` job `pr push` and `pr create` take only the branch of the job's own item, or of a pull request linked
+    to it, and `pr create` only the base the console gave.
+- **The job skills name the role files where they are.** `task`, `review` and `design-revision` pointed at
+  `.claude/product-team/agents/`; the vendored files are in `.claude/agents/`.
 
 ## 0.14.0
 

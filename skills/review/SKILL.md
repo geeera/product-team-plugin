@@ -59,9 +59,9 @@ asks for a review of the new head. The verdict below always names this `head_sha
 
 | `role` | agent file | verdict line |
 | --- | --- | --- |
-| `qa` | `${CLAUDE_PLUGIN_ROOT}/agents/qa.md` | `QA: APPROVED` / `QA: CHANGES REQUESTED` |
-| `reviewer` | `${CLAUDE_PLUGIN_ROOT}/agents/reviewer.md` | `REVIEW: APPROVED` / `REVIEW: CHANGES REQUESTED` |
-| `security` | `${CLAUDE_PLUGIN_ROOT}/agents/security.md` | `SECURITY: APPROVED` / `SECURITY: CHANGES REQUESTED` |
+| `qa` | `.claude/agents/qa.md` | `QA: APPROVED` / `QA: CHANGES REQUESTED` |
+| `reviewer` | `.claude/agents/reviewer.md` | `REVIEW: APPROVED` / `REVIEW: CHANGES REQUESTED` |
+| `security` | `.claude/agents/security.md` | `SECURITY: APPROVED` / `SECURITY: CHANGES REQUESTED` |
 
 Read that file and follow its review procedure, *Limits* and *Untrusted content* for this PR, with these job
 specifics:
@@ -80,7 +80,8 @@ specifics:
   `- finding <critical|high|medium|low>: <title>` or `- chore: <title>`, with steps to reproduce, expected vs
   actual and evidence (file:line, URL, output) indented under it; add `security` for a security finding and
   `release-blocker` for a security Critical/High or a UX blocker.
-- **The verdict** is one call: `PR review <pr> --commit <head_sha> --body-file <file>`, `<head_sha>` the
+- **The verdict** is one call: `PR review <pr> --commit <head_sha> --body-file -` with the text on standard input
+  (`<<'VERDICT'` … `VERDICT`; a job takes no file path here), `<head_sha>` the
   target's from step 1 (the commit you read), the first line exactly the verdict line above and nothing else on
   it, then the numbered items (`blocker` or `follow-up`), then *Follow-ups to file* — at most 16 KB in all. In a
   `review` job it posts two channels (team-console #446 D4): the runner signs the verdict with this job's role key

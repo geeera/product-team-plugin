@@ -2,6 +2,8 @@
 """Pull requests over the GitHub REST API (no `gh` CLI needed; cloud sessions may not have it).
 
   pr create --base B --head H --title T (--body B | --body-file F)
+                       `--body-file -` reads standard input, here and in `pr review`; a console job takes only that
+                       form. A `task` job opens only its own item's branch, into the base the console gave
   pr view N            state, branches, mergeable, merge state, head sha
   pr checks N          CI of the head commit: {"state": "pass"|"fail"|"pending", "failing": [...], ...}
   pr diff N            the unified diff (for review)
@@ -63,15 +65,18 @@
                        base and head are still the ones it judged. `squash` for feature/fix/hotfix PRs, `merge` for the
                        stage cut, releases and back-merges (long-lived branches must keep shared history).
                        `--ci-only` skips the verdicts and is only for those branch operations and the
-                       `chore/product-team-*` self-update PR
+                       `chore/product-team-*` self-update PR. A console job takes `--method squash
+                       [--delete-branch]` only
   pr list [--base B] [--state open|closed|all]
   pr commit -m M [git commit args…]
                        `git commit` authored and committed by the team app's bot (plain `git commit` without a team
                        app); fails without committing when the bot's identity cannot be looked up; --amend/-C/-c
-                       also reset the author to the bot
+                       also reset the author to the bot. In a console job the message comes with -m, beside
+                       -a, -q, --amend, --no-edit, --allow-empty and paths after `--`
   pr push [--branch B] push a feature/ fix/ hotfix/ chore/ backmerge/ revert/ design/ docs/ branch (default: the
                        current one), never forced. With the team GitHub App configured it pushes as the app straight
                        to GitHub and refuses URL rewrites (reference/identities.md); otherwise `git push -u origin B`.
+                       A console `task` job pushes only its own item's branch.
                        Refuses unless local B is at HEAD, and fails unless the remote B then names HEAD's commit
   pr git-identity      the bot's GIT_AUTHOR_…/GIT_COMMITTER_… as `export` lines (for inspection; commit with
                        `pr commit`); prints nothing without a team app
@@ -99,7 +104,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, project, provenance, review, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, joblimits, project, provenance, review, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -109,8 +114,7 @@ def out(data) -> None:
 
 def body_arg(args) -> str:
     if getattr(args, "body_file", None):
-        with open(args.body_file, encoding="utf-8") as f:
-            return f.read()
+        return joblimits.read_text(args.body_file, "--body-file")
     if args.body is None:
         sys.exit("--body or --body-file is required")
     return args.body
@@ -731,6 +735,17 @@ def git_host() -> str:
     return m.group(1)
 
 
+def check_task(repo: str, branch: str, base: Optional[str] = None) -> None:
+    """Hold a console `task` job to its item's branch, and a new pull request to its base (ptlib/joblimits.py)."""
+    try:
+        job = joblimits.task_job()
+        joblimits.check_task_branch(job, repo, branch)
+    except console.ConsoleError as exc:
+        sys.exit(f"the console could not be read for this job ({_cause(exc)}): nothing is pushed or opened")
+    if base is not None:
+        joblimits.check_task_base(job, base, branch)
+
+
 def current_branch() -> str:
     name = git("rev-parse", "--abbrev-ref", "HEAD").decode().strip()
     if name == "HEAD":
@@ -1004,8 +1019,9 @@ def main() -> None:
         if not sys.argv[2:]:
             sys.exit("pr commit needs git commit arguments, e.g. pr commit -m \"message\"")
         try:
+            joblimits.check_commit(sys.argv[2:])
             sys.exit(commit(sys.argv[2:]))
-        except gh.GhError as exc:
+        except (gh.GhError, joblimits.JobLimit) as exc:
             sys.exit(f"not committed: {exc}")
     args = p.parse_args()
     if args.cmd == "review-context":  # needs no repository: it reads only the console's team config
@@ -1023,8 +1039,10 @@ def main() -> None:
     try:
         repo = gh.repo()
         if args.cmd == "create":
+            body = body_arg(args)
+            check_task(repo, args.head, args.base)
             pr = gh.api(f"repos/{repo}/pulls", "POST",
-                        {"base": args.base, "head": args.head, "title": args.title, "body": body_arg(args)})
+                        {"base": args.base, "head": args.head, "title": args.title, "body": body})
             out({"number": pr["number"], "url": pr["html_url"]})
         elif args.cmd == "view":
             out(view(repo, args.number))
@@ -1053,7 +1071,9 @@ def main() -> None:
         elif args.cmd == "link-pr":
             out(link_pr(repo, args.number, args.item))
         elif args.cmd == "push":
-            out(push(repo, args.branch or current_branch()))
+            branch = args.branch or current_branch()
+            check_task(repo, branch)
+            out(push(repo, branch))
         elif args.cmd == "git-identity":
             lines = git_identity_lines()
             if lines:
@@ -1061,6 +1081,7 @@ def main() -> None:
             else:
                 print("no team app configured: commits keep this machine's git identity", file=sys.stderr)
         elif args.cmd == "merge":
+            joblimits.check_merge(args.method, args.ci_only)
             info = view(repo, args.number)
             if args.ci_only:
                 head_repo = ((gh.api(f"repos/{repo}/pulls/{args.number}").get("head") or {}).get("repo") or {}).get("full_name")

@@ -69,6 +69,10 @@ def main() -> None:
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")) if args.action == "act"
               else json.dumps(result, ensure_ascii=False, indent=2))
     except console.ConsoleError as exc:
+        if args.action == "act":
+            # Never silent: every refusal or failure of an action says what the PM does next.
+            print(f"chat: {chat.act_refusal(exc)}", file=sys.stderr)
+            sys.exit(chat.act_exit_code(exc))
         explained = chat.refusal(exc)
         if explained:
             print(f"chat: {explained}", file=sys.stderr)

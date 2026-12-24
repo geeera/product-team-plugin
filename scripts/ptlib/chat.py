@@ -259,23 +259,8 @@ def act(raw: str) -> Dict[str, Any]:
             "reply_sent": outcome != "already-open", "replayed": replayed}
 
 
-ACT_REFUSALS = {
-    "chat-action-invalid": "the console refused the action as malformed: fix that member, or answer without an action",
-    "chat-key-reused": "this job already sent a different action under the same key (chat-key-reused): stop acting",
-    "chat-action-stale": ("the item changed since you read it (chat-action-stale): `B show` it again and send the "
-                          "action once more with its version, only if it still fits what the owner asked"),
-    "chat-action-conflict": ("another write changed the same item at once (chat-action-conflict): read it again and "
-                             "send once more; nothing was written"),
-    "item-not-found": "no such item in this project (item-not-found): ask the owner which task they mean",
-    "item-closed": "the item is closed (item-closed): it cannot be planned; tell the owner",
-    "comment-kind": "this job may not write that note (comment-kind): tell the owner where to add it",
-    "not-found": ("this console takes no chat actions yet (not-found): answer as before, where the owner does it, "
-                  "never as if it were done"),
-}
-
-
 def refusal(exc: ConsoleError) -> Optional[str]:
-    """What a refused chat call means for the job that sent it; None for any other error."""
+    """What a refused `chat reply` (or read) means for the job that sent it; None for any other error."""
     messages = {
         "chat-reply-cap": "this job has used its replies (chat-reply-cap): stop, the owner's next message wakes a new one",
         "job-finished": "this chat job is no longer running (job-finished): stop, nothing more can be sent",
@@ -283,29 +268,85 @@ def refusal(exc: ConsoleError) -> Optional[str]:
         "chat-kind": "a chat job reads and replies, nothing else (chat-kind): do not try it another way",
         "chat-reply-role": f"only the pm replies in the chat; this job is {exc.reason or 'another role'} (chat-reply-role)",
         "chat-role": f"only the pm reads the chat; this job is {exc.reason or 'another role'} (chat-role)",
-        "body-secret": (f"the {'reply' if exc.field in (None, 'body') else exc.field} carries a secret ({exc.kind or 'credential'}) (body-secret): "
-                        "remove it and send again, never tell the owner its value"),
-        "chat-action-role": "only the pm writes chat actions (chat-action-role): this job is another role",
-        "chat-action-unauthorised": _unauthorised(exc.reason),
-        "chat-action-cap": (f"{'this owner message' if exc.cap == 'message' else 'this job'} has used its actions "
-                            "(chat-action-cap): do not act again; tell the owner they can ask in a new message"),
+        "body-secret": (f"the reply carries a secret ({exc.kind or 'credential'}) (body-secret): remove it and send "
+                        "again, never tell the owner its value"),
     }
-    if exc.type == "chat-action-invalid":
-        return f"{ACT_REFUSALS[exc.type]} — {exc.field or 'action'}: {exc.detail} (chat-action-invalid)"
-    if exc.type.startswith("transition-"):
-        why = ("the approved title and body are the owner's (edit-after-approval): offer a note instead, or tell the "
-               "owner to change it on the task's page" if exc.reason == "edit-after-approval"
-               else "the tracker does not let the PM make this change")
-        return f"{why} ({exc.type}): do not try it another way"
-    return messages.get(exc.type) or ACT_REFUSALS.get(exc.type)
+    return messages.get(exc.type)
+
+
+# What a refused `chat act` means. Every refusal wrote nothing, the reply included, and each ends in one of these.
+TELL = ("Nothing was written: tell the owner in one `CH reply` what was not done and why, and offer the option; never "
+        "pick another sprint, place or task yourself")
+STOP = "Nothing was written and this job can write nothing more: stop"
+NO_ACTIONS = ("this console takes no chat actions here ({slug}). Nothing was written: answer in one `CH reply` as "
+              "before, where the owner does it and the ready text, never as if it were done")
+# Slugs that mean the console (or project) has no chat actions at all: a console before slice 2a answers a job on an
+# unknown path with 403 `owner-only` (jobScopeMiddleware runs before the route table), a GitHub-Issues project 409.
+NO_ACTIONS_SLUGS = ("owner-only", "not-found", "tracker-not-cut-over")
+EXIT_NO_ACTIONS = console.EXIT_NOT_CUT_OVER  # the exit the skill's fallback reads, the same as a GitHub project's
+# The job's own credentials or lease are gone (team-console auth/job-auth.ts, auth/runner-auth.ts).
+JOB_GONE_SLUGS = ("job-finished", "chat-reply-cap", "job-token-invalid", "job-lease-expired", "job-runner-missing",
+                  "job-runner-mismatch", "runner-revoked", "runner-jwt-missing", "runner-jwt-invalid",
+                  "runner-jwt-expired", "runner-jwt-replayed")
+ACT_REFUSALS = {
+    "chat-key-reused": "this job already sent a different action under the same key (chat-key-reused)",
+    "chat-action-stale": ("the task changed since you read it (chat-action-stale). If it still fits what the owner "
+                          "asked, `B show` it and send once more with the new version"),
+    "chat-action-conflict": ("another write changed the same task at once (chat-action-conflict). The same command "
+                             "may be sent once more"),
+    "chat-action-role": "only the pm writes chat actions; this job is another role (chat-action-role)",
+    "chat-job-kind": "only the project's chat job writes chat actions; this is another kind of job (chat-job-kind)",
+    "chat-kind": "the console refuses this write to a chat job (chat-kind)",
+    "item-not-found": "no such task in this project (item-not-found); ask the owner which one they mean",
+    "item-closed": "the task is closed and cannot be planned (item-closed)",
+    "comment-kind": "the console does not let this job write that note (comment-kind)",
+    "sprint-frozen": "that sprint is frozen before its demo and takes no new tasks (sprint-frozen)",
+    "project-not-found": "the console does not know this project for this job (project-not-found)",
+    "payload-too-large": "the action is too large for the console (payload-too-large); a shorter text may be sent",
+    "rate-limited": "the console is busy (rate-limited); the same command may be sent once more",
+    "csrf": "the console refused the request's form (csrf)",
+    "unsupported-media-type": "the console refused the request's form (unsupported-media-type)",
+}
+
+
+def act_refusal(exc: ConsoleError) -> str:
+    """What a refused or failed `chat act` means and what the PM does next; never None, so no refusal is silent."""
+    slug = exc.type
+    if slug in NO_ACTIONS_SLUGS:
+        return NO_ACTIONS.format(slug=slug)
+    if slug in JOB_GONE_SLUGS:
+        return f"this chat job cannot write any more ({slug}). {STOP}"
+    if slug == "body-secret":
+        return (f"the {exc.field or 'action'} carries a secret ({exc.kind or 'credential'}) (body-secret): remove it "
+                "and send again, never tell the owner its value")
+    if slug == "chat-action-invalid":
+        why = f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid)"
+    elif slug == "item-invalid":
+        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{exc.field or 'a member'} is not valid"
+        why = f"{what} (item-invalid, {exc.field or 'action'}): {exc.detail}"
+    elif slug == "chat-action-unauthorised":
+        why = _unauthorised(exc.reason)
+    elif slug == "chat-action-cap":
+        who = "this owner message" if exc.cap == "message" else "this job"
+        why = f"{who} has used its actions (chat-action-cap); the owner can ask again in a new message"
+    elif slug.startswith("transition-"):
+        why = (f"the approved title and body are the owner's ({slug}, edit-after-approval); a note is the option"
+               if exc.reason == "edit-after-approval" else f"the tracker does not let the PM make this change ({slug})")
+    else:
+        why = ACT_REFUSALS.get(slug) or f"the action failed ({exc})"
+    return f"{why}. {TELL}"
+
+
+def act_exit_code(exc: ConsoleError) -> int:
+    return EXIT_NO_ACTIONS if exc.type in NO_ACTIONS_SLUGS else console.EXIT_ERROR
 
 
 def _unauthorised(reason: Optional[str]) -> str:
     if reason == "too-old":
         return ("the owner's message is over 30 minutes old and authorises nothing now (chat-action-unauthorised): "
-                "do not act; ask in your reply whether they still want it")
+                "ask whether they still want it")
     return ("authorisedBy is not an owner message of this project (chat-action-unauthorised): it must be the id of "
-            "the owner's message you answer, from `CH unanswered`")
+            "the waiting owner message that asks for this action, from `CH unanswered`")
 
 
 def _item(dto: Dict[str, Any]) -> Dict[str, Any]:

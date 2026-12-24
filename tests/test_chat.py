@@ -179,6 +179,62 @@ def action_dto(state="proposed", kind="item.edit", item="TC-12", **overrides):
     return dto
 
 
+REPLY_ENDING, STOP_ENDING, FALLBACK = "one `CH reply` what was not done", "stop", "takes no chat actions here"
+# (status, slug, extensions, words, ending, exit code): every refusal of `POST …/chat/actions` at team-console
+# 552118f7 — routes/chat-actions.ts `propose`/`refusedProposal`, chat/chat-actions.ts (effect, `sprintOf`,
+# `frozenSprintRefusal`, `transitionRefusal`, `commentKindRefusal`), tracker/context.ts, tracker/http.ts
+# `writeLimit`, tracker/body-secret.ts, auth/tracker-access.middleware.ts, auth/job-auth.ts, auth/runner-auth.ts,
+# auth/csrf.middleware.ts — plus 403 `owner-only`, what a console before slice 2a answers a job on this path.
+ROUTE_REFUSALS = (
+    (422, "chat-action-invalid", {"field": "change.sprint", "detail": "change.sprint must be a positive integer"},
+     "change.sprint must be a positive integer", REPLY_ENDING, 1),
+    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "Nothing to change",
+     REPLY_ENDING, 1),
+    (422, "item-invalid", {"field": "sprint", "detail": "The sprint is closed"}, "that sprint is closed or unknown",
+     REPLY_ENDING, 1),
+    (409, "sprint-frozen", {"detail": "Sprint 5 takes no new items; move it to a later sprint or the backlog"},
+     "frozen before its demo", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "too-old"}, "over 30 minutes old", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "not-owner"}, "waiting owner message", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "not-found"}, "waiting owner message", REPLY_ENDING, 1),
+    (409, "chat-action-cap", {"cap": "message"}, "this owner message has used its actions", REPLY_ENDING, 1),
+    (409, "chat-action-cap", {"cap": "job"}, "this job has used its actions", REPLY_ENDING, 1),
+    (409, "chat-action-stale", {}, "send once more with the new version", REPLY_ENDING, 1),
+    (409, "chat-action-conflict", {}, "may be sent once more", REPLY_ENDING, 1),
+    (422, "chat-key-reused", {}, "under the same key", REPLY_ENDING, 1),
+    (404, "item-not-found", {}, "which one they mean", REPLY_ENDING, 1),
+    (409, "item-closed", {}, "cannot be planned", REPLY_ENDING, 1),
+    (403, "transition-owner-only", {"reason": "edit-after-approval"}, "a note is the option", REPLY_ENDING, 1),
+    (403, "transition-owner-only", {"reason": "not-approved"}, "does not let the PM", REPLY_ENDING, 1),
+    (403, "transition-role", {"reason": "status"}, "does not let the PM", REPLY_ENDING, 1),
+    (403, "comment-kind", {"reason": "note"}, "that note", REPLY_ENDING, 1),
+    (422, "body-secret", {"field": "text.title", "kind": "github-token"}, "the text.title carries a secret",
+     "never tell the owner its value", 1),
+    (403, "chat-action-role", {"reason": "dev"}, "only the pm writes chat actions", REPLY_ENDING, 1),
+    (409, "chat-job-kind", {}, "only the project's chat job writes chat actions", REPLY_ENDING, 1),
+    (403, "chat-kind", {}, "refuses this write to a chat job", REPLY_ENDING, 1),
+    (404, "project-not-found", {}, "does not know this project", REPLY_ENDING, 1),
+    (413, "payload-too-large", {}, "too large", REPLY_ENDING, 1),
+    (429, "rate-limited", {}, "busy", REPLY_ENDING, 1),
+    (403, "csrf", {}, "request's form", REPLY_ENDING, 1),
+    (415, "unsupported-media-type", {}, "request's form", REPLY_ENDING, 1),
+    (409, "job-finished", {}, "cannot write any more", STOP_ENDING, 1),
+    (409, "chat-reply-cap", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-token-invalid", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-lease-expired", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-runner-missing", {}, "cannot write any more", STOP_ENDING, 1),
+    (403, "job-runner-mismatch", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-revoked", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-missing", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-invalid", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-expired", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-replayed", {}, "cannot write any more", STOP_ENDING, 1),
+    (409, "tracker-not-cut-over", {}, FALLBACK, "never as if it were done", 3),
+    (403, "owner-only", {}, FALLBACK, "never as if it were done", 3),
+    (404, "not-found", {}, FALLBACK, "never as if it were done", 3),
+)
+
+
 class ActTest(ChatTestCase):
     """`chat act`: one action, as the contract wants it, keyed so that a rerun is the console's replay."""
 
@@ -321,39 +377,35 @@ class ActTest(ChatTestCase):
         code, out, err = self.act(action_of("chat.action-unauthorised"))
         self.assertEqual((code, out), (1, None))
         self.assertIn("from `CH unanswered`", err)
+        self.assertIn("one `CH reply`", err)
 
-    def test_refusals_say_what_to_do(self):
-        cases = (
-            (problem(422, "chat-action-invalid", field="change.sprint", detail="change.sprint must be a positive "
-                     "integer"), "change.sprint must be a positive integer"),
-            (problem(409, "chat-action-unauthorised", reason="too-old"), "over 30 minutes old"),
-            (problem(409, "chat-action-unauthorised", reason="not-owner"), "owner's message you answer"),
-            (problem(409, "chat-action-cap", cap="message"), "this owner message has used its actions"),
-            (problem(409, "chat-action-cap", cap="job"), "this job has used its actions"),
-            (problem(409, "chat-action-stale"), "send the action once more with its version"),
-            (problem(409, "chat-action-conflict"), "nothing was written"),
-            (problem(422, "chat-key-reused"), "stop acting"),
-            (problem(404, "item-not-found"), "which task they mean"),
-            (problem(409, "item-closed"), "cannot be planned"),
-            (problem(403, "transition-owner-only", reason="edit-after-approval"), "offer a note instead"),
-            (problem(403, "transition-forbidden"), "does not let the PM"),
-            (problem(403, "comment-kind", reason="note"), "where to add it"),
-            (problem(403, "chat-action-role"), "only the pm writes chat actions"),
-            (problem(403, "chat-kind"), "reads and replies"),
-            (problem(409, "chat-job-kind"), "another kind of job"),
-            (problem(409, "chat-reply-cap"), "stop"),
-            (problem(409, "job-finished"), "stop"),
-            (problem(422, "body-secret", field="text.title", kind="github-token"), "the text.title carries a secret"),
-            (problem(404, "not-found"), "takes no chat actions yet"),
-        )
-        for answer, words in cases:
-            with self.subTest(words=words):
+    def test_every_refusal_the_route_can_answer_is_explained(self):
+        """Each slug `POST …/chat/actions` and its middleware answer at team-console 552118f7 has its own words and
+        ends in a reply to the owner, a stop, or the no-actions fallback (exit 3); a slug added there fails here."""
+        for status, slug, extra, words, ending, code in ROUTE_REFUSALS:
+            with self.subTest(slug=slug, **{k: v for k, v in extra.items() if k != "detail"}):
                 self.fake.routes, self.fake.seen = [], []
-                self.fake.on("POST", f"{P}/chat/actions", answer)
-                code, out, err = self.act(edit())
-                self.assertEqual((code, out), (1, None))
+                self.fake.on("POST", f"{P}/chat/actions", problem(status, slug, **extra))
+                got, out, err = self.act(edit())
+                self.assertEqual((got, out), (code, None))
                 self.assertIn(words, err)
+                self.assertIn(ending, err)
+                self.assertNotIn("Traceback", err)
+                self.assertNotIn("the action failed", err)  # the catch-all is for slugs the route cannot send
                 self.assertEqual(len(self.fake.seen), 1)  # a refusal is never retried
+
+    def test_a_slug_the_route_does_not_send_still_ends_in_a_reply(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(409, "something-new"))
+        code, out, err = self.act(edit())
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("something-new", err)
+        self.assertIn("one `CH reply`", err)
+
+    def test_a_server_error_after_the_retry_ends_in_a_reply(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(503, "unavailable"))
+        code, out, err = self.act(edit())
+        self.assertEqual((code, out, len(self.fake.seen)), (1, None, 2))
+        self.assertIn("one `CH reply`", err)
 
     def test_a_project_on_github_issues_ends_with_exit_3(self):
         self.fake.on("POST", f"{P}/chat/actions", problem(409, "tracker-not-cut-over"))

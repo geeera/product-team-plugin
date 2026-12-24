@@ -156,6 +156,10 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
   may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,
   or a GitHub-Issues project) exits 3.
+- **Whose words.** A note stores the owner's text as sent, without the order; a new task's body is the owner's text
+  under «Со слов владельца:» and then the PM's «Критерии приёмки:»; only text in curly braces is put into words. The
+  reply names what the PM wrote, put into words, left out or added, never that the rest is as written, and copies
+  nothing out of a task. A new task gets `severity:` only when the owner says how urgent it is.
 - **Text the CLI refuses.** Under the chat flags the CLI (2.1.325) refuses a quoted here-document holding a straight
   quote or apostrophe inside curly braces, so JSON never passes; the skill sends no braces, rewrites a refused text
   plainly once (saying what was changed or left out), and ends with a reply of letters, digits and simple

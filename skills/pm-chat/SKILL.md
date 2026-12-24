@@ -59,8 +59,8 @@ queue, or add a note to a task → one `CH act`, which sends your reply with it.
 action: ask one question (step 4).
 - `authorised-by` is the waiting owner message that asks for exactly this action, never an earlier or answered one.
 - **Whose words go where.** A note's `body:` is the owner's text as sent — same words, order and punctuation —
-  without the order itself, the words that ask for the action, its kind or its severity («добавь заметку к TC-3:»,
-  «заведи баг, это критично»). A new task's `body:` is the owner's text beyond the order and the title, as sent,
+  without the order itself, the words that ask for the action («добавь заметку к TC-3:», «заведи баг»); words on
+  urgency stay. A new task's `body:` is the owner's text beyond the order and the title, as sent,
   under «Со слов владельца:», then «Критерии приёмки:» with two or three points you write; an order that says nothing
   beyond the title has the criteria alone. An edit's new title or body is the owner's text as sent, or yours if they
   asked you to word it. A title is one line: the owner's if they gave one, else yours. Only text in curly braces is

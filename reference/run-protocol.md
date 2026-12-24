@@ -149,5 +149,9 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   itself orders that kind (`executed`), else it is a card the owner confirms (`proposed`). An identical open card is
   answered as `already-open`, with nothing written. Labels, tier, agents, runs, decisions, closing and every
   setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
+- **Refusals.** A refused `chat act` wrote nothing, the reply neither: stderr says why and the PM tells the owner
+  in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
+  may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,
+  or a GitHub-Issues project) exits 3.
 - **Older runner.** A runner whose allow-list lacks `chat act --body-file -` refuses the command; the skill then
   answers as before (where the owner does it, a ready title and acceptance points) and never claims it was done.

@@ -6,17 +6,20 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
-- **The PM acts from the console chat (team-console#1553 slice 2c).** New command `chat act --body-file -`: one
-  chat action (`item.create`, `item.edit`, `item.plan`, `comment.note`) as one JSON object on standard input,
-  `{kind, target, binding, text?, change?, authorisedBy, reply}`, posted to `POST …/chat/actions` with the reply. It
-  prints the outcome on one line (`executed` with the item's key and link, `proposed` as a card, or `already-open`
-  with nothing sent); its key is the job, the action and the owner message, so a rerun is the console's replay and
-  never a second action. Bad input is refused before any request; each refusal is explained on stderr. `pm-chat`
-  acts only on what an owner message asks, one action per request, words its reply for either outcome, and keeps
-  its present answer for runs, decisions, money, access, secrets, releases and deletion. `chat thread` shows the
-  card a reply carries; `backlog show` prints the item's `version`, `sprint` and `severity`; `chat progress` prints
-  each sprint's `number`. **Runner:** its `chat` allow-list must add `chat act --body-file -`; a runner without it
-  refuses the command and the PM answers as before (where to do it, a ready title and acceptance points).
+- **The PM acts from the console chat (team-console#1553 slice 2c).** New command `chat act --body-file -`: one chat
+  action (`item.create`, `item.edit`, `item.plan`, `comment.note`) as one JSON object on standard input, `{kind,
+  target, binding, text?, change?, authorisedBy, reply}`, posted to `POST …/chat/actions` with the reply. It prints
+  the outcome on one line (`executed` with the item's key and link, `proposed` as a card, or `already-open` with
+  nothing sent); its key is the job, the action and the owner message, so a rerun is the console's replay and never a
+  second action. Bad input is refused before any request. Every refusal the route can answer is explained on stderr
+  and ends in a reply to the owner, a stop, or the no-actions fallback (exit 3, also for a console before slice 2a,
+  which answers 403 `owner-only`); a lost answer is reported as unknown, never as unwritten. `pm-chat` acts only on
+  what the waiting owner message asks, one action per request, in its own words, restates the action in its reply
+  without pressing for a confirmation, always answers the owner after a refusal, and keeps its present answer for
+  runs, decisions, money, access, secrets, releases and deletion. `chat thread` shows the card a reply carries;
+  `backlog show` prints the item's `version`, `sprint` and `severity`; `chat progress` prints each sprint's `number`.
+  **Runner:** its `chat` allow-list must add `chat act --body-file -`; a runner without it refuses the command and the
+  PM answers as before (where to do it, a ready title and acceptance points).
 - **Console lock moved to team-console `552118f7` (team-console#1553 slice 2a, #1555).** The tracker fixtures are
   re-copied: the chat actions (`chat.action-executed|-proposed|-unauthorised`, `chat.actions`), the `chat` job's
   refusal of a matrix write (`chat.kind-refused`) and the attachments. The vendored `tc-design` build follows the

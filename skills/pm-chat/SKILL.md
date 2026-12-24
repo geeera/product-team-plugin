@@ -82,9 +82,9 @@ no `text`; `comment.note` — `text` `{"body": …}`, no `change`.
 - The printed `outcome`: `executed` → done, the card links it; `proposed` → waits for the owner; `already-open` →
   nothing was sent: `CH reply` pointing at that card; `dismissed` → the owner said no: never offer it or a variant
   again unless a new message asks; `expired` or `stale` → say so and ask whether it is still wanted.
-- **A refused or failed `CH act` sent nothing, the reply neither.** Do what its stderr allows (at most one resend),
-  then one `CH reply` saying what was not done and why, unless it says stop. Another sprint, place or task is an
-  option you offer, never one you send.
+- **A refused or failed `CH act` ends in one `CH reply`** saying what was not done and why, unless stderr says stop.
+  A refusal sent nothing, the reply neither; a lost answer is unknown, never «done». Do at most the one resend stderr
+  allows. Another sprint, place or task is an option you offer, never one you send.
 - `CH act` refused by the runner, or exit 3 → the chat cannot act here: answer as in step 4's last point.
 - «да» on its own confirms nothing: an open card → ask the owner to tap «Да» on it; a card already `executed` → say it
   is done, with its link. Never send an action again as a confirmation.

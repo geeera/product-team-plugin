@@ -613,7 +613,8 @@ class SkillTest(unittest.TestCase):
                       "exactly as sent", "never urge the owner to confirm", "never play a change down",
                       "The reply goes before the console decides",
                       # every refused or failed action still answers the owner (QA on #91)
-                      "A refused or failed `CH act` sent nothing", "then one `CH reply` saying what was not done",
+                      "A refused or failed `CH act` ends in one `CH reply`", "saying what was not done and why",
+                      "a lost answer is unknown",
                       "never one you send",
                       # one open card per kind and task; a request is never called dropped (QA on #91)
                       "act on the first and say the other comes once the owner has answered", "never call it dropped",

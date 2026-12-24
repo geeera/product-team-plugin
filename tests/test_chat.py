@@ -11,6 +11,7 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console_orchestration import job_dto
     from test_console_reads import P, ROOT, ScriptTestCase, dto, load, page, sprint, sprints
 import io
+import json
 import os
 import re
 import sys
@@ -42,9 +43,13 @@ class ChatTestCase(ScriptTestCase):
     def reply(self, text):
         return self.reply_on_stdin(text.encode("utf-8"))
 
-    def reply_on_stdin(self, raw):
+    def reply_on_stdin(self, raw, command="reply"):
         with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="ascii")):
-            return self.run_cli(chat, "reply", "--body-file", "-")
+            return self.run_cli(chat, command, "--body-file", "-")
+
+    def act(self, action):
+        raw = action if isinstance(action, (str, bytes)) else json.dumps(action, ensure_ascii=False)
+        return self.reply_on_stdin(raw.encode("utf-8") if isinstance(raw, str) else raw, "act")
 
 
 class ReadTest(ChatTestCase):
@@ -149,6 +154,236 @@ class ReplyTest(ChatTestCase):
             code, _, err = self.reply("Done.")
         self.assertEqual((code, self.fake.seen), (1, []))
         self.assertIn("TC_JOB_ID", err)
+
+
+OWNER_MESSAGE = "01J00000000000000000000MSG"
+
+
+def action_of(name, **overrides):
+    """A fixture's request as `chat act` reads it: no clientKey, the owner message an id."""
+    body = dict(fixture(name)["request"]["body"], authorisedBy=OWNER_MESSAGE, **overrides)
+    body.pop("clientKey")
+    return body
+
+
+def edit(**overrides):
+    return dict({"kind": "item.edit", "target": {"item": 12}, "binding": {"version": 3},
+                 "text": {"title": "Export the board to CSV"}, "authorisedBy": OWNER_MESSAGE,
+                 "reply": "Renamed TC-12."}, **overrides)
+
+
+def action_dto(state="proposed", kind="item.edit", item="TC-12", **overrides):
+    dto = dict(fixture("chat.action-proposed")["response"]["body"], kind=kind, state=state,
+               link={"itemKey": item} if item else None, confirmWith="word" if state == "proposed" else None)
+    dto.update(overrides)
+    return dto
+
+
+class ActTest(ChatTestCase):
+    """`chat act`: one action, as the contract wants it, keyed so that a rerun is the console's replay."""
+
+    def serve(self, name):
+        fx = fixture(name)
+        self.fake.on("POST", fixture_path(fx), (fx["response"]["status"], fx["response"]["body"], {}),
+                     who=fixture_identity(fx))
+        return fx
+
+    def test_an_executed_action_is_the_fixtures_request_with_this_jobs_key(self):
+        fx = self.serve("chat.action-executed")
+        with mock.patch.dict(os.environ, {"TC_CONSOLE_URL": "https://console.example"}):
+            code, out, err = self.act(action_of("chat.action-executed"))
+        self.assertEqual(code, 0, err)
+        sent = self.fake.seen[-1]["body"]
+        expected = dict(fx["request"]["body"], authorisedBy=OWNER_MESSAGE)
+        self.assertEqual({k: v for k, v in sent.items() if k != "clientKey"},
+                         {k: v for k, v in expected.items() if k != "clientKey"})
+        self.assertRegex(sent["clientKey"], r"^[0-9A-Za-z:_-]{8,64}$")  # CLIENT_KEY in chat-actions.ts
+        self.assertTrue(sent["clientKey"].startswith(f"{JOB}:a"))
+        self.assertEqual(out, {"outcome": "executed", "state": "executed", "action": fx["response"]["body"]["id"],
+                               "kind": "item.create", "item": "TC-1", "url": "https://console.example/p/tc/t/1",
+                               "confirm_with": None, "expires_at": fx["response"]["body"]["expiresAt"],
+                               "reply_sent": True, "replayed": False})
+
+    def test_a_proposal_is_a_card_for_the_owner(self):
+        fx = self.serve("chat.action-proposed")
+        code, out, err = self.act(action_of("chat.action-proposed"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual((out["outcome"], out["confirm_with"], out["item"], out["url"], out["reply_sent"]),
+                         ("proposed", "word", None, None, True))
+        self.assertEqual(out["action"], fx["response"]["body"]["id"])
+
+    def test_the_outcome_is_one_line_of_json(self):
+        self.serve("chat.action-proposed")
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(
+                json.dumps(action_of("chat.action-proposed")).encode()), encoding="ascii")):
+            stdout = io.StringIO()
+            with mock.patch.object(sys, "argv", ["chat", "act", "--body-file", "-"]), \
+                    mock.patch.object(sys, "stdout", stdout):
+                chat.main()
+        self.assertEqual(stdout.getvalue().count("\n"), 1)
+
+    def test_an_identical_card_already_open_wrote_nothing(self):
+        self.fake.on("POST", f"{P}/chat/actions", (200, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertEqual((out["outcome"], out["reply_sent"], out["replayed"]), ("already-open", False, False))
+
+    def test_a_rerun_sends_the_same_key_and_the_console_answers_the_first_row(self):
+        first = action_dto(state="executed")
+        self.fake.on("POST", f"{P}/chat/actions", (201, first, {}), (200, first, {"Idempotent-Replayed": "true"}))
+        _, one, _ = self.act(edit())
+        code, two, err = self.act(edit(reply="Renamed it, as asked."))  # a reworded reply is the same action
+        self.assertEqual(code, 0, err)
+        keys = [s["body"]["clientKey"] for s in self.fake.seen]
+        self.assertEqual(len(set(keys)), 1)
+        self.assertEqual((one["replayed"], two["replayed"], two["outcome"], two["reply_sent"]),
+                         (False, True, "executed", True))
+
+    def test_a_retry_after_a_server_error_reuses_the_key(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(503, "unavailable"), (201, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.fake.seen), 2)
+        self.assertEqual(self.fake.seen[0]["body"], self.fake.seen[1]["body"])
+
+    def test_another_action_or_message_is_another_key(self):
+        base = chatlib.action_key(JOB, edit())
+        self.assertEqual(base, chatlib.action_key(JOB, edit(reply="other words")))
+        for other in (edit(binding={"version": 4}), edit(text={"title": "Other"}),
+                      edit(authorisedBy="01J00000000000000000000MS2"), edit(target={"item": 13})):
+            with self.subTest(other=other):
+                self.assertNotEqual(base, chatlib.action_key(JOB, other))
+        self.assertNotEqual(base, chatlib.action_key("0000000000000000000000CHA2", edit()))
+
+    def test_each_kind_reaches_the_console_in_its_own_shape(self):
+        self.fake.on("POST", f"{P}/chat/actions", lambda: (201, action_dto(kind=self.fake.seen[-1]["body"]["kind"]), {}))
+        for action in (edit(text=None, change={"severity": None}),
+                       edit(kind="item.plan", text=None, change={"sprint": 5}),
+                       edit(kind="item.plan", change={"move": "first"}, text=None),
+                       edit(kind="item.plan", change={"sprint": None}, text=None),
+                       edit(kind="comment.note", text={"body": "The owner wants CSV first."})):
+            with self.subTest(action=action):
+                code, out, err = self.act(action)
+                self.assertEqual(code, 0, err)
+                sent = self.fake.seen[-1]["body"]
+                self.assertNotIn(None, (sent.get("text", 1), sent.get("change", 1)))  # a null member is left out
+                self.assertEqual(out["kind"], action["kind"])
+
+    def test_bad_input_is_refused_before_any_request(self):
+        bad = {
+            "not json": "{kind",
+            "not an object": "[1]",
+            "unknown kind": edit(kind="run.start"),
+            "a label": edit(change={"labels": ["security"]}),
+            "an extra member": dict(edit(), tier="s"),
+            "a client key": dict(edit(), clientKey="action-0001"),
+            "no owner message": edit(authorisedBy="TC-12"),
+            "no reply": edit(reply=" "),
+            "a long reply": edit(reply="x" * 4001),
+            "no target": edit(target={}),
+            "a bool item": edit(target={"item": True}),
+            "no version": edit(binding={}),
+            "an empty edit": edit(text=None),
+            "a long title": edit(text={"title": "x" * 257}),
+            "a blank title": edit(text={"title": "  "}),
+            "a create with a target": action_of("chat.action-executed", target={"item": 1}),
+            "a create without a kind": action_of("chat.action-executed", change={}),
+            "a create of another kind": action_of("chat.action-executed", change={"kind": "epic"}),
+            "a plan with text": edit(kind="item.plan", change={"sprint": 2}),
+            "a plan with two moves": edit(kind="item.plan", text=None, change={"sprint": 2, "move": "up"}),
+            "a plan with no move": edit(kind="item.plan", text=None, change={}),
+            "a plan to sprint 0": edit(kind="item.plan", text=None, change={"sprint": 0}),
+            "a plan to nowhere": edit(kind="item.plan", text=None, change={"move": "last"}),
+            "a note with a change": edit(kind="comment.note", text={"body": "x"}, change={"kind": "bug"}),
+            "a blank note": edit(kind="comment.note", text={"body": " "}),
+            "a bad severity": edit(text=None, change={"severity": "urgent"}),
+        }
+        for name, action in bad.items():
+            with self.subTest(name):
+                code, out, err = self.act(action)
+                self.assertEqual((code, out, self.fake.seen), (1, None, []))
+                self.assertIn("input-invalid", err)
+
+    def test_input_that_is_not_utf8_is_refused_before_any_request(self):
+        code, _, err = self.act(b"\xff\xfe")
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("cannot read the action", err)
+
+    def test_a_path_is_never_read(self):
+        for path in (__file__, "/etc/hosts", ""):
+            with self.subTest(path=path):
+                code, _, _ = self.run_cli(chat, "act", "--body-file", path)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.fake.seen, [])
+
+    def test_the_unauthorised_fixture_is_explained(self):
+        self.serve("chat.action-unauthorised")
+        code, out, err = self.act(action_of("chat.action-unauthorised"))
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("from `CH unanswered`", err)
+
+    def test_refusals_say_what_to_do(self):
+        cases = (
+            (problem(422, "chat-action-invalid", field="change.sprint", detail="change.sprint must be a positive "
+                     "integer"), "change.sprint must be a positive integer"),
+            (problem(409, "chat-action-unauthorised", reason="too-old"), "over 30 minutes old"),
+            (problem(409, "chat-action-unauthorised", reason="not-owner"), "owner's message you answer"),
+            (problem(409, "chat-action-cap", cap="message"), "this owner message has used its actions"),
+            (problem(409, "chat-action-cap", cap="job"), "this job has used its actions"),
+            (problem(409, "chat-action-stale"), "send the action once more with its version"),
+            (problem(409, "chat-action-conflict"), "nothing was written"),
+            (problem(422, "chat-key-reused"), "stop acting"),
+            (problem(404, "item-not-found"), "which task they mean"),
+            (problem(409, "item-closed"), "cannot be planned"),
+            (problem(403, "transition-owner-only", reason="edit-after-approval"), "offer a note instead"),
+            (problem(403, "transition-forbidden"), "does not let the PM"),
+            (problem(403, "comment-kind", reason="note"), "where to add it"),
+            (problem(403, "chat-action-role"), "only the pm writes chat actions"),
+            (problem(403, "chat-kind"), "reads and replies"),
+            (problem(409, "chat-job-kind"), "another kind of job"),
+            (problem(409, "chat-reply-cap"), "stop"),
+            (problem(409, "job-finished"), "stop"),
+            (problem(422, "body-secret", field="text.title", kind="github-token"), "the text.title carries a secret"),
+            (problem(404, "not-found"), "takes no chat actions yet"),
+        )
+        for answer, words in cases:
+            with self.subTest(words=words):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions", answer)
+                code, out, err = self.act(edit())
+                self.assertEqual((code, out), (1, None))
+                self.assertIn(words, err)
+                self.assertEqual(len(self.fake.seen), 1)  # a refusal is never retried
+
+    def test_a_project_on_github_issues_ends_with_exit_3(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(409, "tracker-not-cut-over"))
+        code, out, _ = self.act(edit())
+        self.assertEqual((code, out), (console.EXIT_NOT_CUT_OVER, None))
+
+    def test_an_answer_that_is_not_this_action_is_an_error(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(kind="item.plan"), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("unexpected-answer", err)
+
+    def test_nothing_secret_reaches_the_output(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertNotIn(os.environ["TC_JOB_TOKEN"], json.dumps(out) + err)
+        self.assertNotIn("clientKey", json.dumps(out))
+
+
+class ThreadCardTest(ChatTestCase):
+    def test_a_reply_that_carries_a_card_shows_it(self):
+        card = fixture("chat.actions")["response"]["body"]["actions"][0]
+        pm = dict(message(2, "pm", "Shall I file it?"), action=card)
+        self.fake.on("GET", f"{P}/chat?limit=30", (200, {"messages": [pm, message(1)], "nextCursor": None}, {}))
+        code, out, err = self.run_cli(chat, "thread")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("card", out["messages"][0])
+        self.assertEqual(out["messages"][1]["card"], {"id": card["id"], "kind": "item.create", "state": "proposed",
+                                                      "item": None, "expires_at": card["expiresAt"]})
 
 
 class ProgressTest(ChatTestCase):

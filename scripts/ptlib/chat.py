@@ -216,6 +216,7 @@ def check_action(action: Any) -> Dict[str, Any]:
         _item_parts(action)
         text = _members(action.get("text", {}), "text", ("title", "body"))
         change = _members(action.get("change", {}), "change", ("kind", "severity"))
+        # This and the plan's rule below mirror checkChatActionInput; `action_of_form` judges both first, in form words.
         if not text and not change:
             raise _invalid("text", "an edit names a title, body, kind or severity")
         _item_fields(text, change)
@@ -286,14 +287,18 @@ def form_field_of(field: Optional[str]) -> str:
     """A request member's name as the PM wrote it in the form."""
     if not field:
         return "the action"
-    return FORM_LINES_OF.get(field) or (FORM_NAME_OF[field] + ":" if field in FORM_NAME_OF else field)
+    if field in FORM_LINES_OF:
+        return FORM_LINES_OF[field]
+    if field in FORM_NAME_OF:
+        return FORM_NAME_OF[field] + ":"
+    return field + ":" if field in FIELDS + BLOCKS else field
 
 
 def form_words(detail: str) -> str:
     """A judgement worded with the request's member names, worded with the form's instead."""
     for member, form_name in FORM_NAME_OF.items():
         detail = detail.replace(member, f"{form_name}:")
-    return detail
+    return re.sub(r"\bnull\b", "none", detail)
 
 
 def parse_form(raw: str) -> Dict[str, str]:

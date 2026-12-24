@@ -204,12 +204,12 @@ class OutcomeTest(DesignTestCase):
                          ("POST", f"{P}/designs/781/revisions/{REVISION}/outcome", {"applied": {"commit": "c" * 40}}))
         self.assertRegex(post["headers"]["idempotency-key"], r"^[A-Za-z0-9_-]{8,128}$")
 
-    def test_a_question_is_read_from_a_file(self):
+    def test_a_question_is_read_from_standard_input(self):
         self.serve_job()
         fx = self.serve("design-revisions.question")
-        question = self.tmp / "q.txt"
-        question.write_text(fx["request"]["body"]["question"]["text"] + "\n", encoding="utf-8")
-        code, out, err = self.design_cli(fx, "outcome", "--question-file", str(question), cwd=self.tmp)
+        text = fx["request"]["body"]["question"]["text"] + "\n"
+        with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8")):
+            code, out, err = self.design_cli(fx, "outcome", "--question-file", "-", cwd=self.tmp)
         self.assertEqual(code, 0, err)
         self.assertEqual(out["state"], "question")
         self.assertEqual(self.fake.seen[-1]["body"], fx["request"]["body"])

@@ -8,6 +8,8 @@ stdout still carries the result with "partial": {"stored", "failed", "next", "er
 Every write is the job's: what only the owner decides (approving, leaving `proposed`, editing approved text) is
 refused with the item's console page, where the owner does it.
 
+  --body-file - reads standard input; a console job takes only that form.
+
   backlog init                                   check the console has the plugin's labels (it seeds them at the
                                                  cutover; adding one is the owner's): exit 1 naming the missing ones
   backlog list [--status S] [--kind K] [--label L]... [--milestone M|current|none] [--state open|closed|all]
@@ -80,7 +82,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typing import Optional  # noqa: E402
 
-from ptlib import brief, console, gh, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
+from ptlib import brief, console, gh, joblimits, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
 from ptlib.console import instant  # noqa: E402
 from ptlib.calendar import KYIV, compute, pick_current_sprint  # noqa: E402
 from ptlib.labels import LABELS, STATUSES, KINDS, SEVERITIES  # noqa: E402
@@ -95,8 +97,9 @@ def out(data) -> None:
 def body_arg(args) -> str:
     if getattr(args, "body_file", None):
         try:
-            with open(args.body_file, encoding="utf-8") as f:
-                return f.read()
+            return joblimits.read_text(args.body_file, "--body-file")
+        except joblimits.JobLimit as exc:
+            sys.exit(str(exc))
         except OSError as exc:
             sys.exit(f"cannot read --body-file {args.body_file}: {exc.strerror}")
     return args.body or ""

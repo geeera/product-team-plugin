@@ -13,7 +13,9 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
 import io
 import json
 import os
+import random
 import re
+import string
 import sys
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -71,9 +73,9 @@ def form_of(action):
             lines.append(f"{name}: {'none' if change[member] is None else change[member]}")
     if "title" in text:
         lines.append(f"title: {text['title']}")
+    lines += block("reply", action["reply"])
     if "body" in text:
         lines += block("body", text["body"])
-    lines += block("reply", action["reply"])
     return "\n".join(lines) + "\n"
 
 
@@ -213,8 +215,8 @@ RESEND_ENDING = "Only if you do not send it again, or that send fails too"  # a 
 # auth/csrf.middleware.ts — plus 403 `owner-only`, what a console before slice 2a answers a job on this path.
 ROUTE_REFUSALS = (
     (422, "chat-action-invalid", {"field": "change.sprint", "detail": "change.sprint must be a positive integer"},
-     "change.sprint must be a positive integer", RESEND_ENDING, 1),
-    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "correct that member alone and send once more",
+     "refused the action: sprint: must be a positive integer (chat-action-invalid, sprint:)", RESEND_ENDING, 1),
+    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "correct that line alone and send once more",
      RESEND_ENDING, 1),
     (422, "item-invalid", {"field": "sprint", "detail": "The sprint is closed"}, "that sprint is closed or unknown",
      REPLY_ENDING, 1),
@@ -486,7 +488,7 @@ class ActTest(ChatTestCase):
     def test_a_slip_in_the_json_may_be_corrected_once(self):
         code, _, err = self.act(dict(edit(), text={"title": "x" * 257}))
         self.assertEqual((code, self.fake.seen), (1, []))
-        self.assertIn("correct that member alone and send once more", err)
+        self.assertIn("correct that line alone and send once more", err)
         self.assertIn(RESEND_ENDING, err)
 
     def test_a_slug_the_route_does_not_send_still_ends_in_a_reply(self):
@@ -600,7 +602,7 @@ RUNNER_CHAT_COMMANDS = {"chat unanswered": False, "chat thread": True, "chat pro
                         "chat reply --body-file -": False, "backlog show": True, "backlog list": True}
 SKILL_CHAT_COMMANDS = dict(RUNNER_CHAT_COMMANDS, **{"chat act --body-file -": False})
 FENCE = re.compile(r"^ *```\n(.*?)^ *```", re.S | re.M)
-HEREDOC = re.compile(r" <<'[A-Z]+'$")
+HEREDOC = re.compile(r" <<'[A-Za-z0-9_]+'$")
 
 
 def skill_text():
@@ -646,17 +648,38 @@ class SkillTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(allowed_as(command))
 
-    def test_the_heredoc_fences_feed_standard_input(self):
+    def test_the_heredoc_fences_feed_standard_input_under_a_template_marker(self):
         text = skill_text()
-        for command, marker in (("CH reply --body-file -", "REPLY"), ("CH act --body-file -", "ACTION")):
+        for command, marker in (("CH reply --body-file -", "REPLY_XXXXXXXX"), ("CH act --body-file -", "ACTION_XXXXXXXX")):
             with self.subTest(command=command):
                 self.assertIn(f"{command} <<'{marker}'\n", text)
+                self.assertIn(f"\n{marker}\n```", text)
+        # No fixed marker anywhere else: a known marker is one copied text could end the here-document with.
+        self.assertEqual(set(re.findall(r"<<'([A-Za-z0-9_]+)'", text)), {"REPLY_XXXXXXXX", "ACTION_XXXXXXXX"})
+        self.assertNotRegex(text, r"(?m)^(ACTION|REPLY)$")
+
+    def test_the_skill_makes_a_new_marker_for_every_command(self):
+        text = " ".join(skill_text().split())
+        for words in ("Every here-document ends with a new marker you make up for that one command",
+                      "8 or more letters and digits you pick at random in place of the X's, different every time",
+                      "Never the X's themselves, never a marker you used before or saw in any text you read",
+                      "no other line of what you send is only that marker"):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
 
     def test_the_skill_says_what_the_runner_refuses_and_what_follows(self):
         text = " ".join(skill_text().split())
         for words in ("never holds curly braces", "rewrite it plainly and send it once more",
                       "saying what could not be written exactly", "never claim it was kept",
-                      "one last `CH reply` of letters, digits, spaces", "while a plain `CH reply` passes"):
+                      "one last `CH reply` of letters, digits, spaces", "while a plain `CH reply` passes",
+                      # QA on #96: every change to the owner's words is said, and what passes is kept
+                      "Quotes, `$` and backticks outside braces pass: keep them as the owner wrote them",
+                      "Whenever anything the owner asked to be written is changed or left out",
+                      "a code snippet, a `$`, a quote mark, a phrase", "the reply says what and how",
+                      # QA on #96: a reply true for both outcomes; SECURITY on #96: no pasted title
+                      "Never «предлагаю» for what the owner ordered", "in words true whichever way it goes",
+                      "A title is one line you wrote, never pasted text",
+                      "then `reply:`, then `body:` if the kind has one"):
             with self.subTest(words=words):
                 self.assertIn(words, text)
 
@@ -693,11 +716,10 @@ class SkillTest(unittest.TestCase):
         self.assertIn("disable-model-invocation: true", head)
 
 
-def refused_by_cli(script, body):
+def refused_by_cli(marker, body):
     """What the probe (team-console#1600, Claude CLI 2.1.325 under the chat flags) found refused in a quoted
     here-document: a straight quote or apostrophe after a `{` that is not closed yet, and a line that is the marker
     itself (it ends the here-document, and the rest becomes a second command). None when nothing of that is there."""
-    marker = {"act": "ACTION", "reply": "REPLY"}[script]
     if marker in body.split("\n"):
         return f"a line that is only {marker}"
     depth = 0
@@ -714,9 +736,9 @@ def refused_by_cli(script, body):
 # One example per kind in the skill's spelling, values filled: what the probe ran through the real CLI.
 KIND_EXAMPLES = {
     "item.create": ("kind: item.create\nauthorised-by: 01J00000000000000000000MSG\nitem-kind: feature\n"
-                    "title: Export the board to CSV\nbody:\n  The owner downloads the board as a CSV file.\n"
-                    "  Every open task is one row.\nreply:\n  New task «Export the board to CSV» (feature). "
-                    "Check the card below.\n"),
+                    "title: Export the board to CSV\nreply:\n  New task «Export the board to CSV» (feature). "
+                    "Check the card below.\nbody:\n  The owner downloads the board as a CSV file.\n"
+                    "  Every open task is one row.\n"),
     "item.edit": ("kind: item.edit\nitem: 12\nversion: 3\nauthorised-by: 01J00000000000000000000MSG\n"
                   "title: Export the board to CSV and Excel\nseverity: none\nreply:\n  TC-12: new title "
                   "«Export the board to CSV and Excel», severity cleared. Check the card below.\n"),
@@ -724,18 +746,23 @@ KIND_EXAMPLES = {
                   "sprint: none\nreply:\n  TC-12 «Export the board to CSV»: out of the sprint. "
                   "Check the card below.\n"),
     "comment.note": ("kind: comment.note\nitem: 12\nversion: 3\nauthorised-by: 01J00000000000000000000MSG\n"
-                     "body:\n  The owner wants the export before the demo.\n\n  - CSV first\n  - Excel later\n"
-                     "reply:\n  A note on TC-12 «Export the board to CSV». Check the card below.\n"),
+                     "reply:\n  A note on TC-12 «Export the board to CSV». Check the card below.\n"
+                     "body:\n  The owner wants the export before the demo.\n\n  - CSV first\n  - Excel later\n"),
 }
 
 
+def made_up_marker(prefix):
+    """A marker as the skill asks the PM to make one: the prefix and 8 or more random letters and digits."""
+    return prefix + "".join(random.choice(string.ascii_letters + string.digits) for _ in range(random.randint(8, 12)))
+
+
 def skill_heredocs():
-    """(script, body) of every here-document fence in the skill, placeholders filled with plain words."""
-    found = re.findall(r"CH (act|reply) --body-file - <<'([A-Z]+)'\n(.*?)\n\2\n", skill_text(), re.S)
+    """(script, template marker, body) of every here-document fence in the skill, placeholders filled with words."""
+    found = re.findall(r"CH (act|reply) --body-file - <<'((?:ACTION|REPLY)_X{8})'\n(.*?)\n\2\n", skill_text(), re.S)
     filled = []
-    for script, _, body in found:
+    for script, marker, body in found:
         body = body.replace("<id of the owner message>", OWNER_MESSAGE)
-        filled.append((script, re.sub(r"<[^<>]+>", "Export the board to CSV", body)))
+        filled.append((script, marker, re.sub(r"<[^<>]+>", "Export the board to CSV", body)))
     return filled
 
 
@@ -751,10 +778,11 @@ class SkillExamplesTest(ChatTestCase):
     def test_the_skills_fences_pass_the_cli_and_the_script(self):
         self.answer_with_the_kind()
         fences = skill_heredocs()
-        self.assertEqual(sorted(script for script, _ in fences), ["act", "reply"])
-        for script, body in fences:
+        self.assertEqual(sorted((script, marker) for script, marker, _ in fences),
+                         [("act", "ACTION_XXXXXXXX"), ("reply", "REPLY_XXXXXXXX")])
+        for script, marker, body in fences:
             with self.subTest(script=script):
-                self.assertIsNone(refused_by_cli(script, body))
+                self.assertIsNone(refused_by_cli(made_up_marker(marker[:-8]), body))
                 code, out, err = self.act(body) if script == "act" else self.reply(body)
                 self.assertEqual(code, 0, err)
 
@@ -762,18 +790,26 @@ class SkillExamplesTest(ChatTestCase):
         self.answer_with_the_kind()
         for kind, body in KIND_EXAMPLES.items():
             with self.subTest(kind=kind):
-                self.assertIsNone(refused_by_cli("act", body))
+                self.assertIsNone(refused_by_cli(made_up_marker("ACTION_"), body))
                 code, out, err = self.act(body)
                 self.assertEqual(code, 0, err)
                 self.assertEqual(self.fake.seen[-1]["body"]["kind"], kind)
 
     def test_the_refused_patterns_are_the_probes(self):
-        for body in ('{"a": 1}', "{a's}", 'x { "y', "{\nline\nthe owner's", "ACTION\nmore"):
+        marker = made_up_marker("ACTION_")
+        for body in ('{"a": 1}', "{a's}", 'x { "y', "{\nline\nthe owner's", f"{marker}\nmore"):
             with self.subTest(body=body):
-                self.assertIsNotNone(refused_by_cli("act", body))
-        for body in ("{a:1}", "{}", '{x} "y"', "it's {x}", "«ёлочки» `code` $PATH $(x)", "{“a”}"):
+                self.assertIsNotNone(refused_by_cli(marker, body))
+        # A copied bare ACTION or REPLY line is text under a made-up marker (probe of #96's follow-up).
+        for body in ("{a:1}", "{}", '{x} "y"', "it's {x}", "«ёлочки» `code` $PATH $(x)", "{“a”}", "ACTION\nREPLY"):
             with self.subTest(body=body):
-                self.assertIsNone(refused_by_cli("act", body))
+                self.assertIsNone(refused_by_cli(marker, body))
+
+    def test_made_up_markers_differ_and_are_shaped_as_the_skill_says(self):
+        markers = {made_up_marker("REPLY_") for _ in range(20)}
+        self.assertEqual(len(markers), 20)
+        for marker in markers:
+            self.assertRegex(marker, r"\AREPLY_[A-Za-z0-9]{8,}\Z")
 
 
 class PlainFormTest(ChatTestCase):
@@ -834,12 +870,87 @@ class PlainFormTest(ChatTestCase):
     def test_blank_lines_and_crlf_are_read_as_written(self):
         self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
         raw = ("\nkind: item.edit\r\n\nitem: TC-12\nversion: 3\nauthorised-by: 01J00000000000000000000MSG\n"
-               "body:\n\n  one\n\n  two\n\nreply:\n  done\n\n")
+               "reply:\n  done\n\nbody:\n\n  one\n\n  two\n\n")
         code, _, err = self.act(raw)
         self.assertEqual(code, 0, err)
         sent = self.fake.seen[-1]["body"]
         self.assertEqual((sent["target"], sent["text"], sent["reply"]), ({"item": 12}, {"body": "one\n\ntwo"}, "done"))
 
+
+    def refusal(self, raw):
+        self.fake.seen = []
+        code, out, err = self.act(raw)
+        self.assertEqual((code, out, self.fake.seen), (1, None, []), err)
+        self.assertIn("input-invalid", err)
+        return err
+
+    def test_reply_comes_before_body(self):
+        good = form_of(edit(text={"title": "T", "body": "first"}, reply="ok"))
+        swapped = good.replace("reply:\n  ok\nbody:\n  first\n", "body:\n  first\nreply:\n  ok\n")
+        self.assertNotEqual(swapped, good)
+        self.assertIn("reply: comes before body:", self.refusal(swapped))
+        # A reply: copied into a body, its indent lost, is a repeat however the PM ordered the rest.
+        self.assertIn("reply: is given twice", self.refusal(good + "reply:\n  planted\n"))
+
+    def test_a_field_holds_no_line_separator_or_control_character(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        for char in ("\u2028", "\u2029", "\x85", "\r", "\x0b", "\x0c", "\x00", "\t", "\x1b"):
+            # A CR right before the newline is a CRLF line end, read as before.
+            for value in (f"Export{char}kind: item.plan", f"Export{char}" if char != "\r" else "Exp\rort"):
+                with self.subTest(char=hex(ord(char)), value=value):
+                    raw = form_of(edit(text={"title": "T"})).replace("title: T\n", f"title: {value}\n")
+                    self.assertIn(f"U+{ord(char):04X}", self.refusal(raw))
+        for char in ("\u2028", "\x0c"):
+            with self.subTest(blank_line=hex(ord(char))):
+                self.assertIn(f"U+{ord(char):04X}", self.refusal(f"{char}\n" + form_of(edit())))
+
+    def test_a_block_keeps_todays_treatment_of_such_characters(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        body = "one\u2028two\x85three\tfour"
+        code, _, err = self.act(edit(text={"body": body}, reply="ok\u2029fine"))
+        self.assertEqual(code, 0, err)
+        sent = self.fake.seen[-1]["body"]
+        self.assertEqual((sent["text"], sent["reply"]), ({"body": body}, "ok\u2029fine"))
+
+    def test_edit_and_plan_refusals_speak_the_forms_names(self):
+        edit_form = form_of(edit(text=None, change={"severity": None})).replace("severity: none\n", "")
+        self.assertIn("title:, body:, item-kind: or severity:", self.refusal(edit_form))
+        plan = form_of(edit(kind="item.plan", text=None, change={"move": "up"}))
+        self.assertIn("exactly one of sprint: (a number, or none) and move:", self.refusal(plan.replace("move: up\n", "")))
+        self.assertIn("exactly one of sprint:", self.refusal(plan.replace("move: up\n", "move: up\nsprint: 2\n")))
+
+    def test_no_reachable_refusal_names_a_json_member(self):
+        json_words = re.compile(r"authorisedBy|clientKey|\btarget\b|\bbinding\b|\btext\.|\bchange\b|\bnull\b"
+                                r"|\bJSON\b|\bobject\b|\bmember|(?<![-\w(])kind(?![:)])")
+        forms = []
+        for action in (action_of("chat.action-proposed"), edit(), edit(kind="item.plan", text=None, change={"sprint": 2}),
+                       edit(kind="comment.note", text={"body": "a"})):
+            good = form_of(dict(action, reply="ok"))
+            lines = good.rstrip("\n").split("\n")
+            fields = [line for line in lines if re.match(r"[a-z-]+: .", line)]
+            for line in fields:
+                name = line.split(":")[0]
+                forms.append(good.replace(line + "\n", ""))  # each name left out
+                for bad in ("", "0", "-1", "99999999999999999999", "x" * 300, "none", "TC-0", "{}", "maybe"):
+                    forms.append(good.replace(line + "\n", f"{name}: {bad}\n"))
+                forms.append(good.replace(line + "\n", line + "\n" + line + "\n"))
+            for name in ("title", "body", "item-kind", "severity", "sprint", "move", "item", "version", "unknown"):
+                forms.append(good.replace("reply:\n", f"{name}: x\nreply:\n"))
+            forms += [good.replace("reply:\n  ok\n", ""), good.replace("  ok\n", ""), good + "body:\n",
+                      good.replace("reply:\n", "reply: inline\n"), good + "stray\n", "kind: item.edit\n",
+                      good.replace("kind: ", "kind: item.")]
+        forms += ["", "{}", '{"kind": "item.edit"}', "kind: item.delete\nreply:\n  x\n", "title: x " * 2000]
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        seen = 0
+        for raw in forms:
+            with self.subTest(raw=raw[:120]):
+                self.fake.seen = []
+                code, _, err = self.act(raw)
+                if code == 0:
+                    continue
+                seen += 1
+                self.assertNotRegex(err, json_words)
+        self.assertGreater(seen, 100)
 
 if __name__ == "__main__":
     unittest.main()

@@ -277,6 +277,23 @@ def _breaks_a_line(char: str) -> bool:
 FORM_NAME_OF = {"text.title": "title", "text.body": "body", "change.kind": "item-kind",
                 "change.severity": "severity", "change.sprint": "sprint", "change.move": "move", "target.item": "item",
                 "binding.version": "version", "authorisedBy": "authorised-by"}
+# A whole JSON member the console may name in a refusal, said as the form lines that make it.
+FORM_LINES_OF = {"text": "title: or body:", "change": "item-kind:, severity:, sprint: or move:", "target": "item:",
+                 "binding": "version:"}
+
+
+def form_field_of(field: Optional[str]) -> str:
+    """A request member's name as the PM wrote it in the form."""
+    if not field:
+        return "the action"
+    return FORM_LINES_OF.get(field) or (FORM_NAME_OF[field] + ":" if field in FORM_NAME_OF else field)
+
+
+def form_words(detail: str) -> str:
+    """A judgement worded with the request's member names, worded with the form's instead."""
+    for member, form_name in FORM_NAME_OF.items():
+        detail = detail.replace(member, f"{form_name}:")
+    return detail
 
 
 def parse_form(raw: str) -> Dict[str, str]:
@@ -317,7 +334,8 @@ def parse_form(raw: str) -> Dict[str, str]:
             raise _invalid(where, f"{where} is not a `name: value` line")
         name, value = match.group(1), (match.group(2) or "").strip()
         if name not in FIELDS + BLOCKS:
-            raise _invalid(name, f"{name}: is not a name of the form; the names are {', '.join(FIELDS + BLOCKS)}")
+            raise _invalid(name, f"{name}: is not a name of the form; the names are "
+                                 f"{', '.join(n + ':' for n in FIELDS + BLOCKS)}")
         if name in values or name == block:
             raise _invalid(name, f"{name}: is given twice")
         if name in BLOCKS:
@@ -398,11 +416,7 @@ def act(raw: str) -> Dict[str, Any]:
         action = check_action(parsed)
     except ConsoleError as exc:
         # The judgement speaks the request's member names; the PM wrote the form's.
-        name = FORM_NAME_OF.get(exc.field or "", exc.field)
-        detail = exc.detail
-        for member, form_name in FORM_NAME_OF.items():
-            detail = detail.replace(member, f"{form_name}:")
-        raise _invalid(name or "action", detail) from None
+        raise _invalid(FORM_NAME_OF.get(exc.field or "", exc.field) or "action", form_words(exc.detail)) from None
     body = dict(action, clientKey=action_key(own_job_id(), action))
     status, dto, headers = console.request_with_status("POST", console.project_path("chat", "actions"), body)
     if not isinstance(dto, dict) or not console.is_ulid(dto.get("id")) or not isinstance(dto.get("state"), str) \
@@ -443,7 +457,7 @@ TELL = ("Nothing was written: tell the owner in one `CH reply` what was not done
 TELL_UNLESS_RESENT = ("Nothing was written. Only if you do not send it again, or that send fails too: tell the owner in "
                       "one `CH reply` what was not done and why; never pick another sprint, place or task yourself")
 RESENDABLE_SLUGS = ("chat-action-stale", "chat-action-conflict", "rate-limited", "chat-action-invalid", "input-invalid")
-FIX_MEMBER = "If it is a slip in your JSON, correct that member alone and send once more"
+FIX_MEMBER = "If it is a slip in the form, correct that line alone and send once more"
 STOP = "Nothing was written and this job can write nothing more: stop"
 NO_ACTIONS = ("this console takes no chat actions here ({slug}). Nothing was written: answer in one `CH reply` as "
               "before, where the owner does it and the ready text, never as if it were done")
@@ -493,13 +507,14 @@ def act_refusal(exc: ConsoleError) -> str:
         return (f"the {exc.field or 'action'} carries a secret ({exc.kind or 'credential'}) (body-secret): remove it "
                 "and send again, never tell the owner its value")
     if slug == "chat-action-invalid":
-        why = (f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid). "
-               f"{FIX_MEMBER}")
+        why = (f"the console refused the action: {form_words(exc.detail or '')} (chat-action-invalid, "
+               f"{form_field_of(exc.field)}). {FIX_MEMBER}")
     elif slug == "input-invalid":
         why = f"the action was not sent ({exc}). {FIX_MEMBER}"
     elif slug == "item-invalid":
-        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{exc.field or 'a member'} is not valid"
-        why = f"{what} (item-invalid, {exc.field or 'action'}): {exc.detail}"
+        field = form_field_of(exc.field)
+        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{field} is not valid"
+        why = f"{what} (item-invalid, {field}): {form_words(exc.detail or '')}"
     elif slug == "chat-action-unauthorised":
         why = _unauthorised(exc.reason)
     elif slug == "chat-action-cap":

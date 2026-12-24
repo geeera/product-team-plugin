@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -107,9 +108,22 @@ def client_key(job: str, body: str) -> str:
     return f"{job}:{hashlib.sha256(body.encode('utf-8')).hexdigest()[:24]}"
 
 
+# What the console's `withoutInvisibles`/`looksBlank` take out besides format and control characters: Hangul and
+# halfwidth fillers, the combining grapheme joiner, Mongolian and other variation selectors.
+_INVISIBLE_EXTRA = {0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10),
+                    *range(0xE0100, 0xE01F0)}
+SAFE_INTEGER_MAX = 2 ** 53 - 1  # `Number.isSafeInteger`
+
+
+def is_blank(text: str) -> bool:
+    """Whether nothing visible is left once the console strips invisible characters (so it would refuse the text)."""
+    return all(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zs", "Zl", "Zp")
+               or ord(ch) in _INVISIBLE_EXTRA for ch in text)
+
+
 def _reply_text(body: Any, field: str) -> str:
     text = body.strip() if isinstance(body, str) else ""
-    if not text:
+    if not text or is_blank(text):
         raise ConsoleError("the reply is empty", type="input-invalid", field=field)
     if len(text) > BODY_MAX_CHARS or len(text.encode("utf-8")) > BODY_MAX_BYTES:
         raise ConsoleError(f"the reply is {len(text)} characters, over {BODY_MAX_CHARS} (or {BODY_MAX_BYTES} bytes): "
@@ -144,8 +158,8 @@ def _members(value: Any, field: str, allowed: Tuple[str, ...], required: Tuple[s
 
 
 def _positive(value: Any, field: str) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise _invalid(field, f"{field} must be a positive integer")
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= SAFE_INTEGER_MAX:
+        raise _invalid(field, f"{field} must be a positive integer of at most {SAFE_INTEGER_MAX}")
     return value
 
 
@@ -155,8 +169,8 @@ def _one_of(value: Any, field: str, choices: Tuple[str, ...]) -> None:
 
 
 def _text(value: Any, field: str, limit: int) -> None:
-    if not isinstance(value, str) or not value.strip():
-        raise _invalid(field, f"{field} must be non-empty text")
+    if not isinstance(value, str) or is_blank(value):
+        raise _invalid(field, f"{field} must be non-empty text with something visible in it")
     if len(value) > limit:
         raise _invalid(field, f"{field} is {len(value)} characters, over {limit}")
 
@@ -240,6 +254,12 @@ def act(raw: str) -> Dict[str, Any]:
         parsed = json.loads(raw)
     except ValueError:
         raise _invalid("action", "standard input is not JSON: send one JSON object") from None
+    except RecursionError:
+        raise _invalid("action", "standard input is nested too deeply: send one flat JSON object") from None
+    try:
+        json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise _invalid("action", "a text holds a lone surrogate (\\ud800-\\udfff): send real characters only") from None
     action = check_action(parsed)
     body = dict(action, clientKey=action_key(own_job_id(), action))
     status, dto, headers = console.request_with_status("POST", console.project_path("chat", "actions"), body)
@@ -288,6 +308,8 @@ EXIT_NO_ACTIONS = console.EXIT_NOT_CUT_OVER  # the exit the skill's fallback rea
 JOB_GONE_SLUGS = ("job-finished", "chat-reply-cap", "job-token-invalid", "job-lease-expired", "job-runner-missing",
                   "job-runner-mismatch", "runner-revoked", "runner-jwt-missing", "runner-jwt-invalid",
                   "runner-jwt-expired", "runner-jwt-replayed")
+# The request may have reached the console: what happened to it is not known from here.
+UNKNOWN_OUTCOME = ("timeout", "unreachable", "unexpected-answer", "not-json", "answer-too-large", "http-error")
 ACT_REFUSALS = {
     "chat-key-reused": "this job already sent a different action under the same key (chat-key-reused)",
     "chat-action-stale": ("the task changed since you read it (chat-action-stale). If it still fits what the owner "
@@ -314,6 +336,10 @@ def act_refusal(exc: ConsoleError) -> str:
     slug = exc.type
     if slug in NO_ACTIONS_SLUGS:
         return NO_ACTIONS.format(slug=slug)
+    if slug in UNKNOWN_OUTCOME or (exc.status or 0) >= 500:
+        return (f"no usable answer came back ({exc}), so whether the action was written is unknown. The same command "
+                "may be sent once more: a repeat is answered with the first result, never written twice. Else tell "
+                "the owner in one `CH reply` that it may not have been done; never say it was")
     if slug in JOB_GONE_SLUGS:
         return f"this chat job cannot write any more ({slug}). {STOP}"
     if slug == "body-secret":

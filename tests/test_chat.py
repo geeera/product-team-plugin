@@ -295,6 +295,16 @@ class ActTest(ChatTestCase):
         self.assertEqual((one["replayed"], two["replayed"], two["outcome"], two["reply_sent"]),
                          (False, True, "executed", True))
 
+    def test_a_replay_reports_the_cards_state_now(self):
+        for state in ("dismissed", "expired", "stale", "executed", "proposed"):
+            with self.subTest(state=state):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions",
+                             (200, action_dto(state=state), {"Idempotent-Replayed": "true"}))
+                code, out, err = self.act(edit())
+                self.assertEqual(code, 0, err)
+                self.assertEqual((out["outcome"], out["state"], out["replayed"]), (state, state, True))
+
     def test_a_retry_after_a_server_error_reuses_the_key(self):
         self.fake.on("POST", f"{P}/chat/actions", problem(503, "unavailable"), (201, action_dto(), {}))
         code, out, err = self.act(edit())
@@ -360,6 +370,35 @@ class ActTest(ChatTestCase):
                 self.assertEqual((code, out, self.fake.seen), (1, None, []))
                 self.assertIn("input-invalid", err)
 
+    def test_input_that_would_crash_is_refused_before_any_request(self):
+        nested = "[" * 100_000 + "]" * 100_000
+        surrogate = json.dumps(edit()).replace("Export the board to CSV", "Export \\ud800")
+        invisible = "\u200b\u2060\ufe0f \u3164"
+        cases = {"deep nesting": nested, "a lone surrogate": surrogate,
+                 "an invisible title": edit(text={"title": invisible}),
+                 "an invisible note": edit(kind="comment.note", text={"body": invisible}),
+                 "an invisible reply": edit(reply=invisible),
+                 "an item past 2^53": edit(target={"item": 2 ** 53}),
+                 "a version past 2^53": edit(binding={"version": 2 ** 53 + 1}),
+                 "a body over the cap": edit(text={"body": "x" * (chatlib.ITEM_BODY_MAX + 1)}),
+                 "a note over the cap": edit(kind="comment.note", text={"body": "x" * (chatlib.NOTE_MAX + 1)})}
+        for name, action in cases.items():
+            with self.subTest(name):
+                code, out, err = self.act(action)
+                self.assertEqual((code, out, self.fake.seen), (1, None, []))
+                self.assertIn("input-invalid", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_the_largest_safe_numbers_and_full_size_texts_pass(self):
+        self.fake.on("POST", f"{P}/chat/actions",
+                     lambda: (201, action_dto(kind=self.fake.seen[-1]["body"]["kind"]), {}))
+        for action in (edit(target={"item": 2 ** 53 - 1}, binding={"version": 2 ** 53 - 1}),
+                       edit(text={"body": "x" * chatlib.ITEM_BODY_MAX}),
+                       edit(kind="comment.note", text={"body": "x" * chatlib.NOTE_MAX})):
+            with self.subTest(size=len(json.dumps(action))):
+                code, _, err = self.act(action)
+                self.assertEqual(code, 0, err)
+
     def test_input_that_is_not_utf8_is_refused_before_any_request(self):
         code, _, err = self.act(b"\xff\xfe")
         self.assertEqual((code, self.fake.seen), (1, []))
@@ -401,11 +440,17 @@ class ActTest(ChatTestCase):
         self.assertIn("something-new", err)
         self.assertIn("one `CH reply`", err)
 
-    def test_a_server_error_after_the_retry_ends_in_a_reply(self):
-        self.fake.on("POST", f"{P}/chat/actions", problem(503, "unavailable"))
-        code, out, err = self.act(edit())
-        self.assertEqual((code, out, len(self.fake.seen)), (1, None, 2))
-        self.assertIn("one `CH reply`", err)
+    def test_a_lost_answer_is_unknown_never_unwritten(self):
+        for answer in (problem(503, "unavailable"), (201, action_dto(kind="item.plan"), {}),
+                       (201, b"<html>", {"Content-Type": "text/html"})):
+            with self.subTest(status=answer[0]):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions", answer)
+                code, out, err = self.act(edit())
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("whether the action was written is unknown", err)
+                self.assertIn("never written twice", err)
+                self.assertNotIn("Nothing was written", err)
 
     def test_a_project_on_github_issues_ends_with_exit_3(self):
         self.fake.on("POST", f"{P}/chat/actions", problem(409, "tracker-not-cut-over"))
@@ -417,6 +462,7 @@ class ActTest(ChatTestCase):
         code, out, err = self.act(edit())
         self.assertEqual((code, out), (1, None))
         self.assertIn("unexpected-answer", err)
+        self.assertIn("unknown", err)
 
     def test_nothing_secret_reaches_the_output(self):
         self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))

@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.14.0
+
+The PM can create, edit, plan and comment on tasks from the console chat (team-console#1553). No breaking changes.
+
 - **The PM acts from the console chat (team-console#1553 slice 2c).** New command `chat act --body-file -`: one chat
   action (`item.create`, `item.edit`, `item.plan`, `comment.note`) as one JSON object on standard input, `{kind,
   target, binding, text?, change?, authorisedBy, reply}`, posted to `POST …/chat/actions` with the reply. It prints

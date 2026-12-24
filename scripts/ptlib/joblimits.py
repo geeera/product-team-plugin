@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -50,19 +51,20 @@ def _inside(path: Path, root: Path) -> bool:
 
 
 def temp_folder() -> Path:
-    """The folder for temporary files; in a console job the one TMPDIR names, never the machine's shared one."""
+    """The folder for temporary files; in a console job the one TMPDIR names, never the machine's shared one, with its
+    links resolved (on macOS the usual TMPDIR is reached through one)."""
     if not in_job():
         return Path(tempfile.gettempdir())
     folder = Path(os.environ.get("TMPDIR", ""))
     if not folder.is_absolute() or not folder.is_dir():
         raise JobLimit("TMPDIR does not name this console job's temp folder: no file is read or written there")
-    return folder
+    return folder.resolve()
 
 
 def temp_file(path: str, option: str) -> Path:
     """`path` with every link resolved; in a console job it must then lie in the job's temp folder."""
     resolved = Path(path).resolve()
-    if in_job() and not _inside(resolved, temp_folder().resolve()):
+    if in_job() and not _inside(resolved, temp_folder()):
         raise JobLimit(f"{option} names a file outside the temp folder: in a console job leave it out, or name one "
                        "there")
     return resolved
@@ -70,17 +72,22 @@ def temp_file(path: str, option: str) -> Path:
 
 def write_temp_file(path: Path, option: str, text: str) -> None:
     """Write `text` to a path `temp_file` returned. In a console job a link put there since then is refused, in the
-    folders by resolving again and in the last component by the open itself."""
+    folders by resolving again and in the last component by the open itself, and so is anything but a plain file of one
+    name; an existing file is emptied only after that."""
     if not in_job():
         path.write_text(text, encoding="utf-8")
         return
     if temp_file(str(path), option) != path:
         raise JobLimit(f"{option}: {path} became a link: nothing is written")
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     except OSError as exc:
         raise JobLimit(f"{option}: {path} cannot be written ({exc.strerror})") from None
     with os.fdopen(fd, "w", encoding="utf-8") as f:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise JobLimit(f"{option}: {path} is not a plain file of its own: nothing is written")
+        os.ftruncate(fd, 0)
         f.write(text)
 
 

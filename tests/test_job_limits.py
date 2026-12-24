@@ -236,6 +236,27 @@ class DesignFilesTest(JobTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(own.read_text(encoding="utf-8"), '{\n  "ops": []\n}\n')
 
+    def test_a_temp_folder_reached_through_a_link_works_without_options(self):
+        link = self.tmp / "link-to-temp"
+        link.symlink_to(self.temp)
+        with mock.patch.dict(os.environ, {"TMPDIR": str(link)}), \
+                mock.patch.object(design_cli.design, "round_dir", return_value=self.repo):
+            code, err = self.revision()
+            self.assertEqual(code, 0, err)
+            code, err, node = self.design("apply")
+        self.assertEqual(code, 0, err)
+        written = Path(node.call_args.args[0][2])
+        self.assertIn(self.temp, written.parents)
+        self.assertEqual(written.read_text(encoding="utf-8"), '{\n  "ops": []\n}\n')
+
+    def test_a_second_name_of_another_file_is_not_written(self):
+        own = self.temp / "rev.json"
+        os.link(self.file, own)
+        code, err = self.revision("--out", str(own))
+        self.assertEqual(code, 1)
+        self.assertIn("--out", err)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
+
     def test_a_link_made_after_the_check_is_not_followed(self):
         own, folder = self.temp / "rev.json", self.temp / "folder"
         folder.mkdir()

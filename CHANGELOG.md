@@ -6,6 +6,15 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Agents open the files the owner attached (team-console#1555 slice 3).** New script `files` (`list N`, `get N ID...
+  [--video]`): what is attached to an item and its comments, fetched one by one into `$TMPDIR/tc-files` (folder 0700,
+  files 0600, named by the console's id and type, never by the owner's file name) and printed as paths to open with
+  Read. A video gives its frames with their times, the video itself only with `--video`. A cut-off or oversized
+  download is never kept. A refusal (files off, the job's or the day's allowance, an old runner, a deleted file) says
+  what to do next and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
+  copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
+  **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
+
 ## 0.14.0
 
 The PM can create, edit, plan and comment on tasks from the console chat (team-console#1553). No breaking changes.

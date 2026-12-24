@@ -11,7 +11,7 @@ refused with the item's console page, where the owner does it.
   backlog init                                   check the console has the plugin's labels (it seeds them at the
                                                  cutover; adding one is the owner's): exit 1 naming the missing ones
   backlog list [--status S] [--kind K] [--label L]... [--milestone M|current|none] [--state open|closed|all]
-  backlog show N                                 item with body, labels, comments, asks and owner decisions
+  backlog show N                                 item with body, labels, comments, asks, owner decisions and files
   backlog create --title T --kind K [--severity SEV] [--label L]... [--milestone M|current]
                  (--body B | --body-file F)
                  always `proposed` (#452: the owner approves in the console); kind question also needs
@@ -80,7 +80,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typing import Optional  # noqa: E402
 
-from ptlib import brief, console, gh, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
+from ptlib import brief, console, files, gh, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
 from ptlib.console import instant  # noqa: E402
 from ptlib.calendar import KYIV, compute, pick_current_sprint  # noqa: E402
 from ptlib.labels import LABELS, STATUSES, KINDS, SEVERITIES  # noqa: E402
@@ -189,6 +189,7 @@ def cmd_show(args) -> None:
                      "recommended": text(a, "recommended"), "state": text(a, "state"),
                      "at": text(a, "createdAt")} for a in asks]
     data["decisions"] = [decision_entry(d) for d in console.item_decisions(number)]
+    data.update(files.summary_of(number))
     out(data)
 
 

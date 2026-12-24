@@ -1,0 +1,57 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/actions",
+    "body": {
+      "kind": "item.create",
+      "target": {},
+      "binding": {},
+      "text": {
+        "title": "Export the board to CSV",
+        "body": "As the owner I download the board as CSV."
+      },
+      "change": {
+        "kind": "feature"
+      },
+      "authorisedBy": "{message}",
+      "clientKey": "action-0001",
+      "reply": "Filed it as a proposed item."
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "00000000000000000000000001",
+      "kind": "item.create",
+      "target": {},
+      "change": {
+        "kind": "feature"
+      },
+      "text": {
+        "title": "Export the board to CSV",
+        "body": "As the owner I download the board as CSV."
+      },
+      "state": "executed",
+      "confirmWith": null,
+      "link": {
+        "itemKey": "TC-1"
+      },
+      "authorisedBy": "00000000000000000000000001",
+      "messageId": "00000000000000000000000001",
+      "jobId": "00000000000000000000000001",
+      "matchedWord": "create",
+      "confirmedByMessageId": null,
+      "createdAt": "2026-11-12T10:00:00.000Z",
+      "expiresAt": "2026-11-12T10:00:00.000Z",
+      "endedAt": "2026-11-12T10:00:00.000Z",
+      "changedAt": "2026-11-12T10:00:00.000Z"
+    }
+  }
+}

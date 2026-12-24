@@ -1,0 +1,44 @@
+{
+  "route": "GET /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/chat/actions"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "actions": [
+        {
+          "id": "00000000000000000000000001",
+          "kind": "item.create",
+          "target": {},
+          "change": {
+            "kind": "feature"
+          },
+          "text": {
+            "title": "Export the board to CSV"
+          },
+          "state": "proposed",
+          "confirmWith": "word",
+          "link": null,
+          "authorisedBy": "00000000000000000000000001",
+          "messageId": "00000000000000000000000001",
+          "jobId": "00000000000000000000000001",
+          "matchedWord": null,
+          "confirmedByMessageId": null,
+          "createdAt": "2026-11-12T10:00:00.000Z",
+          "expiresAt": "2026-11-12T10:00:00.000Z",
+          "endedAt": null,
+          "changedAt": "2026-11-12T10:00:00.000Z"
+        }
+      ],
+      "latestChangeAt": "2026-11-12T10:00:00.000Z"
+    }
+  }
+}

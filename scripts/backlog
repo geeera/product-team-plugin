@@ -172,6 +172,10 @@ def cmd_show(args) -> None:
     open_asks = [console.text_of(a, "ask") for a in asks if a.get("state") == "open"]
     data = summary(console.as_issue(dto, sprint_titles(console.sprints()), ask=open_asks[-1] if open_asks else None))
     data["body"] = console.text_of(dto, "body") or ""
+    # What a chat action names and binds (`chat act`): the item's version, sprint number and severity.
+    data["version"] = dto.get("version") if console._is_number(dto.get("version")) else None
+    data["sprint"] = dto.get("sprint") if console._is_number(dto.get("sprint")) else None
+    data["severity"] = console.text_of(dto, "severity")
     text = console.text_of
     data["comments"] = []
     for c in console.comments(number):

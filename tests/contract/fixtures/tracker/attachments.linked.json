@@ -1,0 +1,43 @@
+{
+  "route": "POST /api/v1/projects/:slug/items/:key/attachments",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/items/TC-1/attachments",
+    "body": {
+      "ids": ["{attachment}"]
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "attachments": [
+        {
+          "id": "00000000000000000000000001",
+          "name": "Снимок экрана.png",
+          "sizeBytes": 64,
+          "mediaType": "image/png",
+          "kind": "image",
+          "state": "ready",
+          "deletedReason": null,
+          "parentId": null,
+          "frameMs": null,
+          "createdAt": "2026-11-12T10:00:00.000Z",
+          "readyAt": "2026-11-12T10:00:00.000Z",
+          "deletedAt": null,
+          "frames": []
+        }
+      ],
+      "placements": [
+        {
+          "attachmentId": "00000000000000000000000001",
+          "commentId": null
+        }
+      ]
+    }
+  }
+}

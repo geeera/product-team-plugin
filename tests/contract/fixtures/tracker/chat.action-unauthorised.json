@@ -1,0 +1,39 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/actions",
+    "body": {
+      "kind": "item.create",
+      "target": {},
+      "binding": {},
+      "text": {
+        "title": "Export the board to CSV",
+        "body": "As the owner I download the board as CSV."
+      },
+      "change": {
+        "kind": "feature"
+      },
+      "authorisedBy": "01J0000000000000000000ZZZZ",
+      "clientKey": "action-0001",
+      "reply": "Filed it as a proposed item."
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/chat-action-unauthorised",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "Only an owner message of this project, at most 30 minutes old, authorises a chat action",
+      "reason": "not-found"
+    }
+  }
+}

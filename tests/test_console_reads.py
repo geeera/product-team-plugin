@@ -2,10 +2,10 @@
 as its CLI against the fake console of test_console, which serves the vendored contract fixtures."""
 try:  # first: no test may read real credentials or run `gh auth token` (tests/_isolation.py)
     from . import _isolation  # noqa: F401
-    from .test_console import ConsoleTestCase, problem
+    from .test_console import ConsoleTestCase, fixture, problem
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
-    from test_console import ConsoleTestCase, problem
+    from test_console import ConsoleTestCase, fixture, problem
 import contextlib
 import copy
 import importlib.machinery
@@ -150,6 +150,9 @@ class BacklogReadTest(ScriptTestCase):
                          sorted([f"{P}/items/1", f"{P}/items/1/asks", f"{P}/sprints", f"{P}/items/1/comments",
                                  f"{P}/items/1/decisions"]))
         self.assertEqual((out["number"], out["title"], out["body"]), (1, "Export to CSV", ""))
+        item = fixture("items.get")["response"]["body"]  # what `chat act` binds and names (team-console#1553)
+        self.assertEqual((out["version"], out["sprint"], out["severity"]),
+                         (item["version"], item["sprint"], item["severity"]))
         self.assertEqual(out["comments"], [{"id": 1, "kind": "comment", "author": "owner", "author_kind": "owner",
                                             "at": "2026-11-12T10:00:00.000Z", "body": "Which format?"}])
         self.assertEqual([(a["category"], a["commands"], a["state"]) for a in out["asks"]],

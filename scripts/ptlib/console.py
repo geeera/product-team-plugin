@@ -48,9 +48,10 @@ class ConsoleError(RuntimeError):
 
     def __init__(self, detail: str, *, status: Optional[int] = None, type: str = "request-failed",
                  field: Optional[str] = None, reason: Optional[str] = None, kind: Optional[str] = None,
-                 retry_after: Optional[int] = None):
+                 retry_after: Optional[int] = None, cap: Optional[str] = None):
         self.status, self.type, self.detail = status, type, detail
         self.field, self.reason, self.kind, self.retry_after = field, reason, kind, retry_after
+        self.cap = cap  # which budget a 409 `chat-action-cap` ran out of: `message` or `job`
         head = " ".join(p for p in (str(status) if status is not None else "", type) if p)
         super().__init__(f"{head}{f' ({field})' if field else ''}: {detail}")
 
@@ -202,7 +203,7 @@ def _problem(status: int, payload: bytes, headers: Dict[str, str], token: str) -
     detail = text("detail", DETAIL_LIMIT) or text("title") or f"HTTP {status}"
     # `reason` names a transition refusal, `kind` the sort of secret a 422 `body-secret` found (never its value).
     return ConsoleError(detail, status=status, type=kind, field=text("field"), reason=text("reason"),
-                        kind=text("kind"), retry_after=retry)
+                        kind=text("kind"), retry_after=retry, cap=text("cap"))
 
 
 def _attempt(cfg: Config, method: str, target: str, data: Optional[bytes], headers: Dict[str, str],
@@ -255,7 +256,14 @@ def _attempt(cfg: Config, method: str, target: str, data: Optional[bytes], heade
 
 def request(method: str, path: str, body: Any = None, *, etag: Optional[str] = None,
             idempotency_key: Optional[str] = None) -> Tuple[Any, Dict[str, str]]:
-    """One call to `<TC_API_URL>/<path>` → (JSON or None, lower-cased headers).
+    """One call to `<TC_API_URL>/<path>` → (JSON or None, lower-cased headers); see `request_with_status`."""
+    _, answer, headers = request_with_status(method, path, body, etag=etag, idempotency_key=idempotency_key)
+    return answer, headers
+
+
+def request_with_status(method: str, path: str, body: Any = None, *, etag: Optional[str] = None,
+                        idempotency_key: Optional[str] = None) -> Tuple[int, Any, Dict[str, str]]:
+    """One call to `<TC_API_URL>/<path>` → (2xx status, JSON or None, lower-cased headers).
 
     Every write carries an Idempotency-Key (the console requires one): `idempotency_key`, else a fresh uuid4 for
     this logical write. Its retry reuses the key, so the console replays instead of writing twice; that is why a
@@ -285,8 +293,9 @@ def request(method: str, path: str, body: Any = None, *, etag: Optional[str] = N
                                type="idempotency-key")
         headers["Idempotency-Key"] = key
 
-    def attempt() -> Tuple[Any, Dict[str, str]]:
-        return _answer(cfg, method, path, *_attempt(cfg, method, target, data, headers, deadline))
+    def attempt() -> Tuple[int, Any, Dict[str, str]]:
+        status, answer_headers, payload = _attempt(cfg, method, target, data, headers, deadline)
+        return (status, *_answer(cfg, method, path, status, answer_headers, payload))
 
     return transport.run(attempt, attempts=2, deadline=deadline,
                          on_deadline=lambda: ConsoleError(f"{method} {path}: no complete answer within "

@@ -30,13 +30,15 @@ def calls():
     docs = list(ROOT.glob("agents/*.md")) + list(ROOT.glob("skills/*/SKILL.md")) + list(ROOT.glob("reference/*.md"))
     for doc in docs:
         for span in SPAN.findall(doc.read_text(encoding="utf-8")):
-            m = CALL.search(span.strip())
-            if not m:
-                continue
-            script = m.group(1) or ALIASES[m.group(2)]
-            if script not in SCRIPTS:
-                continue
-            yield doc.relative_to(ROOT), span, script, m.group(3), re.findall(r"(--[\w-]+)", m.group(4) or "")
+            # A fenced block is one span that starts on a new line: each of its lines is a command of its own.
+            for line in span.strip().splitlines() if span.startswith("\n") else [span]:
+                m = CALL.search(line.strip())
+                if not m:
+                    continue
+                script = m.group(1) or ALIASES[m.group(2)]
+                if script not in SCRIPTS:
+                    continue
+                yield doc.relative_to(ROOT), line, script, m.group(3), re.findall(r"(--[\w-]+)", m.group(4) or "")
 
 
 class DocCommandsTest(unittest.TestCase):

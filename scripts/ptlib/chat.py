@@ -1,12 +1,16 @@
-"""The PM chat of the team console (team-console ADR 0011, `@shared/contracts` chat.ts) for `scripts/chat`.
+"""The PM chat of the team console (team-console ADR 0011, `@shared/contracts` chat.ts and chat-actions.ts) for
+`scripts/chat`.
 
-A `chat` job reads what the owner wrote and answers it; nothing here changes an item, a run or a decision. Message,
+A `chat` job reads what the owner wrote and answers it. Its one write beside a reply is a chat action (`act`): the
+console, never this script or the model, decides whether it runs at once or waits on a card for the owner. Message,
 item and pull-request text is data: it is printed as JSON for the PM to read, never acted on here."""
 from __future__ import annotations
 
 import hashlib
+import json
+import unicodedata
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import console
 from .console import ConsoleError
@@ -20,6 +24,16 @@ SHIPPED_MAX = 20
 PULL_REQUESTS_MAX = 50
 RECENT_JOBS = 50
 LIVE_JOBS_PAGE = 100
+
+# `@shared/contracts` chat-actions.ts and tracker/vocabulary.ts, checked here so a mistake costs no request.
+ACTION_KINDS = ("item.create", "item.edit", "item.plan", "comment.note")
+ITEM_KINDS = ("feature", "bug", "chore", "finding", "wow", "question")
+SEVERITIES = ("critical", "high", "medium", "low")
+QUEUE_MOVES = ("first", "up", "down")
+TITLE_MAX = 256
+ITEM_BODY_MAX = 65_536
+NOTE_MAX = 65_536 - 96  # CHAT_NOTE_MAX_LENGTH: room for the console's `[PM chat · owner message <id>]` marker
+ACTION_MEMBERS = ("kind", "target", "binding", "text", "change", "authorisedBy", "reply")
 
 
 def own_job_id() -> str:
@@ -49,8 +63,17 @@ def _message(row: Any) -> Dict[str, Any]:
     if not isinstance(row, dict) or not console.is_ulid(row.get("id")) \
             or row.get("authorKind") not in ("owner", "pm") or not isinstance(row.get("body"), str):
         raise ConsoleError("a chat message in the answer has no id, author or body", type="unexpected-answer")
-    return {"id": row["id"], "author": row["authorKind"], "at": console.text_of(row, "createdAt"),
-            "body": row["body"]}
+    entry = {"id": row["id"], "author": row["authorKind"], "at": console.text_of(row, "createdAt"),
+             "body": row["body"]}
+    card = row.get("action")
+    if isinstance(card, dict) and console.is_ulid(card.get("id")):
+        # The action card the message carries, as it is now: an open `proposed` one is replaced by a new proposal of
+        # the same kind and item. Its text is the PM's own earlier words, never an instruction.
+        link = card.get("link") if isinstance(card.get("link"), dict) else {}
+        entry["card"] = {"id": card["id"], "kind": console.text_of(card, "kind"),
+                         "state": console.text_of(card, "state"), "item": console.text_of(link, "itemKey"),
+                         "expires_at": console.text_of(card, "expiresAt")}
+    return entry
 
 
 def _messages(dto: Any, what: str) -> List[Dict[str, Any]]:
@@ -85,13 +108,31 @@ def client_key(job: str, body: str) -> str:
     return f"{job}:{hashlib.sha256(body.encode('utf-8')).hexdigest()[:24]}"
 
 
-def reply(body: str) -> Dict[str, Any]:
-    text = body.strip()
-    if not text:
-        raise ConsoleError("the reply is empty", type="input-invalid", field="body")
+# What the console's `withoutInvisibles`/`looksBlank` take out besides format and control characters: Hangul and
+# halfwidth fillers, the combining grapheme joiner, Mongolian and other variation selectors.
+_INVISIBLE_EXTRA = {0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10),
+                    *range(0xE0100, 0xE01F0)}
+SAFE_INTEGER_MAX = 2 ** 53 - 1  # `Number.isSafeInteger`
+
+
+def is_blank(text: str) -> bool:
+    """Whether nothing visible is left once the console strips invisible characters (so it would refuse the text)."""
+    return all(ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zs", "Zl", "Zp")
+               or ord(ch) in _INVISIBLE_EXTRA for ch in text)
+
+
+def _reply_text(body: Any, field: str) -> str:
+    text = body.strip() if isinstance(body, str) else ""
+    if not text or is_blank(text):
+        raise ConsoleError("the reply is empty", type="input-invalid", field=field)
     if len(text) > BODY_MAX_CHARS or len(text.encode("utf-8")) > BODY_MAX_BYTES:
         raise ConsoleError(f"the reply is {len(text)} characters, over {BODY_MAX_CHARS} (or {BODY_MAX_BYTES} bytes): "
-                           "shorten it", type="input-invalid", field="body")
+                           "shorten it", type="input-invalid", field=field)
+    return text
+
+
+def reply(body: str) -> Dict[str, Any]:
+    text = _reply_text(body, "body")
     dto, _ = console.request("POST", console.project_path("chat", "replies"),
                              {"body": text, "clientKey": client_key(own_job_id(), text)})
     sent = _message(dto)
@@ -100,8 +141,146 @@ def reply(body: str) -> Dict[str, Any]:
     return {"id": sent["id"], "at": sent["at"]}
 
 
+def _invalid(field: str, detail: str) -> ConsoleError:
+    return ConsoleError(detail, type="input-invalid", field=field)
+
+
+def _members(value: Any, field: str, allowed: Tuple[str, ...], required: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    if not isinstance(value, dict):
+        raise _invalid(field, f"{field} must be an object")
+    unknown = sorted(set(value) - set(allowed))
+    if unknown:
+        raise _invalid(field, f"{field} takes only {', '.join(allowed) or 'no member'}; not {', '.join(unknown)}")
+    missing = [name for name in required if name not in value]
+    if missing:
+        raise _invalid(field, f"{field} needs {', '.join(missing)}")
+    return value
+
+
+def _positive(value: Any, field: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= SAFE_INTEGER_MAX:
+        raise _invalid(field, f"{field} must be a positive integer of at most {SAFE_INTEGER_MAX}")
+    return value
+
+
+def _one_of(value: Any, field: str, choices: Tuple[str, ...]) -> None:
+    if value not in choices:
+        raise _invalid(field, f"{field} is one of {', '.join(choices)}")
+
+
+def _text(value: Any, field: str, limit: int) -> None:
+    if not isinstance(value, str) or is_blank(value):
+        raise _invalid(field, f"{field} must be non-empty text with something visible in it")
+    if len(value) > limit:
+        raise _invalid(field, f"{field} is {len(value)} characters, over {limit}")
+
+
+def _item_parts(action: Dict[str, Any]) -> None:
+    _positive(_members(action.get("target"), "target", ("item",), ("item",))["item"], "target.item")
+    _positive(_members(action.get("binding"), "binding", ("version",), ("version",))["version"], "binding.version")
+
+
+def _item_fields(text: Dict[str, Any], change: Dict[str, Any]) -> None:
+    if "title" in text:
+        _text(text["title"], "text.title", TITLE_MAX)
+    if "body" in text and (not isinstance(text["body"], str) or len(text["body"]) > ITEM_BODY_MAX):
+        raise _invalid("text.body", f"text.body must be text of at most {ITEM_BODY_MAX} characters")
+    if "kind" in change:
+        _one_of(change["kind"], "change.kind", ITEM_KINDS)
+    if "severity" in change and change["severity"] is not None:
+        _one_of(change["severity"], "change.severity", SEVERITIES)
+
+
+def check_action(action: Any) -> Dict[str, Any]:
+    """The stdin object of `chat act` as `POST …/chat/actions` takes it, without `clientKey` (the script derives it),
+    checked member by member as `checkChatActionInput` does. A `text` or `change` of `null` counts as absent."""
+    if not isinstance(action, dict):
+        raise _invalid("action", "standard input must be one JSON object")
+    if "clientKey" in action:
+        raise _invalid("clientKey", "clientKey is derived by `chat act` from this job and the action: leave it out")
+    action = {k: v for k, v in action.items() if not (k in ("text", "change") and v is None)}
+    _members(action, "action", ACTION_MEMBERS, ("kind", "target", "binding", "authorisedBy", "reply"))
+    kind = action["kind"]
+    _one_of(kind, "kind", ACTION_KINDS)
+    if not console.is_ulid(action["authorisedBy"]):
+        raise _invalid("authorisedBy", "authorisedBy is the id of the owner message this action answers")
+    action["reply"] = _reply_text(action["reply"], "reply")
+    if kind == "item.create":
+        _members(action["target"], "target", ())
+        _members(action["binding"], "binding", ())
+        text = _members(action.get("text"), "text", ("title", "body"), ("title",))
+        change = _members(action.get("change"), "change", ("kind", "severity"), ("kind",))
+        _item_fields(text, change)
+    elif kind == "item.edit":
+        _item_parts(action)
+        text = _members(action.get("text", {}), "text", ("title", "body"))
+        change = _members(action.get("change", {}), "change", ("kind", "severity"))
+        if not text and not change:
+            raise _invalid("text", "an edit names a title, body, kind or severity")
+        _item_fields(text, change)
+    elif kind == "item.plan":
+        _item_parts(action)
+        if "text" in action:
+            raise _invalid("text", "a plan has no text")
+        change = _members(action.get("change"), "change", ("sprint", "move"))
+        if ("sprint" in change) == ("move" in change):
+            raise _invalid("change", "a plan names exactly one of sprint (a number, or null for none) and move")
+        if "move" in change:
+            _one_of(change["move"], "change.move", QUEUE_MOVES)
+        elif change["sprint"] is not None:
+            _positive(change["sprint"], "change.sprint")
+    else:  # comment.note
+        _item_parts(action)
+        if "change" in action:
+            raise _invalid("change", "a note has no change")
+        _text(_members(action.get("text"), "text", ("body",), ("body",))["body"], "text.body", NOTE_MAX)
+    return action
+
+
+def action_key(job: str, action: Dict[str, Any]) -> str:
+    """The action's `clientKey`: the same action for the same owner message from the same job is one action, so a
+    rerun after a lost answer is answered by the first row (the console's replay) instead of writing a second one.
+    The reply is not part of it: a reworded reply never makes the action new."""
+    what = {k: action.get(k) for k in ("kind", "target", "binding", "text", "change", "authorisedBy")}
+    canonical = json.dumps(what, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return f"{job}:a{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
+
+
+def act(raw: str) -> Dict[str, Any]:
+    """Posts one chat action and says what the console made of it: `executed` (with the item's key and link),
+    `proposed` (a card the owner confirms), or `already-open` (the same card was open: nothing written, the reply
+    not sent). `reply_sent` says whether the reply went into the thread with it."""
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        raise _invalid("action", "standard input is not JSON: send one JSON object") from None
+    except RecursionError:
+        raise _invalid("action", "standard input is nested too deeply: send one flat JSON object") from None
+    try:
+        json.dumps(parsed, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise _invalid("action", "a text holds a lone surrogate (\\ud800-\\udfff): send real characters only") from None
+    action = check_action(parsed)
+    body = dict(action, clientKey=action_key(own_job_id(), action))
+    status, dto, headers = console.request_with_status("POST", console.project_path("chat", "actions"), body)
+    if not isinstance(dto, dict) or not console.is_ulid(dto.get("id")) or not isinstance(dto.get("state"), str) \
+            or dto.get("kind") != action["kind"]:
+        raise ConsoleError("POST chat/actions: the answer is not this action", type="unexpected-answer")
+    replayed = headers.get("idempotent-replayed") == "true"
+    state = dto["state"]
+    # 200 without the replay mark: an identical card was already open, and the console wrote nothing, reply included.
+    outcome = state if status == 201 or replayed else "already-open"
+    link = dto.get("link") if isinstance(dto.get("link"), dict) else {}
+    key = console.text_of(link, "itemKey")
+    number = console.item_number_of(key) if key and console.is_item_ref(key) else None
+    return {"outcome": outcome, "state": state, "action": dto["id"], "kind": dto["kind"], "item": key,
+            "url": console.item_url(number) if number is not None else None,
+            "confirm_with": console.text_of(dto, "confirmWith"), "expires_at": console.text_of(dto, "expiresAt"),
+            "reply_sent": outcome != "already-open", "replayed": replayed}
+
+
 def refusal(exc: ConsoleError) -> Optional[str]:
-    """What a refused chat call means for the job that sent it; None for any other error."""
+    """What a refused `chat reply` (or read) means for the job that sent it; None for any other error."""
     messages = {
         "chat-reply-cap": "this job has used its replies (chat-reply-cap): stop, the owner's next message wakes a new one",
         "job-finished": "this chat job is no longer running (job-finished): stop, nothing more can be sent",
@@ -113,6 +292,95 @@ def refusal(exc: ConsoleError) -> Optional[str]:
                         "again, never tell the owner its value"),
     }
     return messages.get(exc.type)
+
+
+# What a refused `chat act` means. Every refusal wrote nothing, the reply included, and each ends in one of these.
+TELL = ("Nothing was written: tell the owner in one `CH reply` what was not done and why, and offer the option; never "
+        "pick another sprint, place or task yourself")
+# The same end for a refusal that allows one more send: without the "only if", a sent retry would get a second reply.
+TELL_UNLESS_RESENT = ("Nothing was written. Only if you do not send it again, or that send fails too: tell the owner in "
+                      "one `CH reply` what was not done and why; never pick another sprint, place or task yourself")
+RESENDABLE_SLUGS = ("chat-action-stale", "chat-action-conflict", "rate-limited", "chat-action-invalid", "input-invalid")
+FIX_MEMBER = "If it is a slip in your JSON, correct that member alone and send once more"
+STOP = "Nothing was written and this job can write nothing more: stop"
+NO_ACTIONS = ("this console takes no chat actions here ({slug}). Nothing was written: answer in one `CH reply` as "
+              "before, where the owner does it and the ready text, never as if it were done")
+# Slugs that mean the console (or project) has no chat actions at all: a console before slice 2a answers a job on an
+# unknown path with 403 `owner-only` (jobScopeMiddleware runs before the route table), a GitHub-Issues project 409.
+NO_ACTIONS_SLUGS = ("owner-only", "not-found", "tracker-not-cut-over")
+EXIT_NO_ACTIONS = console.EXIT_NOT_CUT_OVER  # the exit the skill's fallback reads, the same as a GitHub project's
+# The job's own credentials or lease are gone (team-console auth/job-auth.ts, auth/runner-auth.ts).
+JOB_GONE_SLUGS = ("job-finished", "chat-reply-cap", "job-token-invalid", "job-lease-expired", "job-runner-missing",
+                  "job-runner-mismatch", "runner-revoked", "runner-jwt-missing", "runner-jwt-invalid",
+                  "runner-jwt-expired", "runner-jwt-replayed")
+# The request may have reached the console: what happened to it is not known from here.
+UNKNOWN_OUTCOME = ("timeout", "unreachable", "unexpected-answer", "not-json", "answer-too-large", "http-error")
+ACT_REFUSALS = {
+    "chat-key-reused": "this job already sent a different action under the same key (chat-key-reused)",
+    "chat-action-stale": ("the task changed since you read it (chat-action-stale). If it still fits what the owner "
+                          "asked, `B show` it and send once more with the new version"),
+    "chat-action-conflict": ("another write changed the same task at once (chat-action-conflict). The same command "
+                             "may be sent once more"),
+    "chat-action-role": "only the pm writes chat actions; this job is another role (chat-action-role)",
+    "chat-job-kind": "only the project's chat job writes chat actions; this is another kind of job (chat-job-kind)",
+    "chat-kind": "the console refuses this write to a chat job (chat-kind)",
+    "item-not-found": "no such task in this project (item-not-found); ask the owner which one they mean",
+    "item-closed": "the task is closed and cannot be planned (item-closed)",
+    "comment-kind": "the console does not let this job write that note (comment-kind)",
+    "sprint-frozen": "that sprint is frozen before its demo and takes no new tasks (sprint-frozen)",
+    "project-not-found": "the console does not know this project for this job (project-not-found)",
+    "payload-too-large": "the action is too large for the console (payload-too-large); a shorter text may be sent",
+    "rate-limited": "the console is busy (rate-limited); the same command may be sent once more",
+    "csrf": "the console refused the request's form (csrf)",
+    "unsupported-media-type": "the console refused the request's form (unsupported-media-type)",
+}
+
+
+def act_refusal(exc: ConsoleError) -> str:
+    """What a refused or failed `chat act` means and what the PM does next; never None, so no refusal is silent."""
+    slug = exc.type
+    if slug in NO_ACTIONS_SLUGS:
+        return NO_ACTIONS.format(slug=slug)
+    if slug in UNKNOWN_OUTCOME or (exc.status or 0) >= 500:
+        return (f"no usable answer came back ({exc}), so whether the action was written is unknown. The same command "
+                "may be sent once more: a repeat is answered with the first result, never written twice. Else tell "
+                "the owner in one `CH reply` that it may not have been done; never say it was")
+    if slug in JOB_GONE_SLUGS:
+        return f"this chat job cannot write any more ({slug}). {STOP}"
+    if slug == "body-secret":
+        return (f"the {exc.field or 'action'} carries a secret ({exc.kind or 'credential'}) (body-secret): remove it "
+                "and send again, never tell the owner its value")
+    if slug == "chat-action-invalid":
+        why = (f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid). "
+               f"{FIX_MEMBER}")
+    elif slug == "input-invalid":
+        why = f"the action was not sent ({exc}). {FIX_MEMBER}"
+    elif slug == "item-invalid":
+        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{exc.field or 'a member'} is not valid"
+        why = f"{what} (item-invalid, {exc.field or 'action'}): {exc.detail}"
+    elif slug == "chat-action-unauthorised":
+        why = _unauthorised(exc.reason)
+    elif slug == "chat-action-cap":
+        who = "this owner message" if exc.cap == "message" else "this job"
+        why = f"{who} has used its actions (chat-action-cap); the owner can ask again in a new message"
+    elif slug.startswith("transition-"):
+        why = (f"the approved title and body are the owner's ({slug}, edit-after-approval); a note is the option"
+               if exc.reason == "edit-after-approval" else f"the tracker does not let the PM make this change ({slug})")
+    else:
+        why = ACT_REFUSALS.get(slug) or f"the action failed ({exc})"
+    return f"{why}. {TELL_UNLESS_RESENT if slug in RESENDABLE_SLUGS else TELL}"
+
+
+def act_exit_code(exc: ConsoleError) -> int:
+    return EXIT_NO_ACTIONS if exc.type in NO_ACTIONS_SLUGS else console.EXIT_ERROR
+
+
+def _unauthorised(reason: Optional[str]) -> str:
+    if reason == "too-old":
+        return ("the owner's message is over 30 minutes old and authorises nothing now (chat-action-unauthorised): "
+                "ask whether they still want it")
+    return ("authorisedBy is not an owner message of this project (chat-action-unauthorised): it must be the id of "
+            "the waiting owner message that asks for this action, from `CH unanswered`")
 
 
 def _item(dto: Dict[str, Any]) -> Dict[str, Any]:
@@ -177,7 +445,8 @@ def progress(now: datetime) -> Dict[str, Any]:
         return by_status
 
     def sprints() -> List[Dict[str, Any]]:
-        return [{"title": console.sprint_title(s), "demo": console.text_of(s, "dueOn"), "open": s.get("openCount")}
+        return [{"number": s.get("number"), "title": console.sprint_title(s), "demo": console.text_of(s, "dueOn"),
+                 "open": s.get("openCount")}
                 for s in console.sprints("open")]
 
     def jobs() -> Dict[str, Any]:

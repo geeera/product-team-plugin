@@ -11,6 +11,7 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console_orchestration import job_dto
     from test_console_reads import P, ROOT, ScriptTestCase, dto, load, page, sprint, sprints
 import io
+import json
 import os
 import re
 import sys
@@ -42,9 +43,13 @@ class ChatTestCase(ScriptTestCase):
     def reply(self, text):
         return self.reply_on_stdin(text.encode("utf-8"))
 
-    def reply_on_stdin(self, raw):
+    def reply_on_stdin(self, raw, command="reply"):
         with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw), encoding="ascii")):
-            return self.run_cli(chat, "reply", "--body-file", "-")
+            return self.run_cli(chat, command, "--body-file", "-")
+
+    def act(self, action):
+        raw = action if isinstance(action, (str, bytes)) else json.dumps(action, ensure_ascii=False)
+        return self.reply_on_stdin(raw.encode("utf-8") if isinstance(raw, str) else raw, "act")
 
 
 class ReadTest(ChatTestCase):
@@ -151,6 +156,342 @@ class ReplyTest(ChatTestCase):
         self.assertIn("TC_JOB_ID", err)
 
 
+OWNER_MESSAGE = "01J00000000000000000000MSG"
+
+
+def action_of(name, **overrides):
+    """A fixture's request as `chat act` reads it: no clientKey, the owner message an id."""
+    body = dict(fixture(name)["request"]["body"], authorisedBy=OWNER_MESSAGE, **overrides)
+    body.pop("clientKey")
+    return body
+
+
+def edit(**overrides):
+    return dict({"kind": "item.edit", "target": {"item": 12}, "binding": {"version": 3},
+                 "text": {"title": "Export the board to CSV"}, "authorisedBy": OWNER_MESSAGE,
+                 "reply": "Renamed TC-12."}, **overrides)
+
+
+def action_dto(state="proposed", kind="item.edit", item="TC-12", **overrides):
+    dto = dict(fixture("chat.action-proposed")["response"]["body"], kind=kind, state=state,
+               link={"itemKey": item} if item else None, confirmWith="word" if state == "proposed" else None)
+    dto.update(overrides)
+    return dto
+
+
+REPLY_ENDING, STOP_ENDING, FALLBACK = "one `CH reply` what was not done", "stop", "takes no chat actions here"
+RESEND_ENDING = "Only if you do not send it again, or that send fails too"  # a sent retry carries the reply itself
+# (status, slug, extensions, words, ending, exit code): every refusal of `POST …/chat/actions` at team-console
+# 552118f7 — routes/chat-actions.ts `propose`/`refusedProposal`, chat/chat-actions.ts (effect, `sprintOf`,
+# `frozenSprintRefusal`, `transitionRefusal`, `commentKindRefusal`), tracker/context.ts, tracker/http.ts
+# `writeLimit`, tracker/body-secret.ts, auth/tracker-access.middleware.ts, auth/job-auth.ts, auth/runner-auth.ts,
+# auth/csrf.middleware.ts — plus 403 `owner-only`, what a console before slice 2a answers a job on this path.
+ROUTE_REFUSALS = (
+    (422, "chat-action-invalid", {"field": "change.sprint", "detail": "change.sprint must be a positive integer"},
+     "change.sprint must be a positive integer", RESEND_ENDING, 1),
+    (422, "chat-action-invalid", {"field": "change", "detail": "Nothing to change"}, "correct that member alone and send once more",
+     RESEND_ENDING, 1),
+    (422, "item-invalid", {"field": "sprint", "detail": "The sprint is closed"}, "that sprint is closed or unknown",
+     REPLY_ENDING, 1),
+    (409, "sprint-frozen", {"detail": "Sprint 5 takes no new items; move it to a later sprint or the backlog"},
+     "frozen before its demo", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "too-old"}, "over 30 minutes old", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "not-owner"}, "waiting owner message", REPLY_ENDING, 1),
+    (409, "chat-action-unauthorised", {"reason": "not-found"}, "waiting owner message", REPLY_ENDING, 1),
+    (409, "chat-action-cap", {"cap": "message"}, "this owner message has used its actions", REPLY_ENDING, 1),
+    (409, "chat-action-cap", {"cap": "job"}, "this job has used its actions", REPLY_ENDING, 1),
+    (409, "chat-action-stale", {}, "send once more with the new version", RESEND_ENDING, 1),
+    (409, "chat-action-conflict", {}, "may be sent once more", RESEND_ENDING, 1),
+    (422, "chat-key-reused", {}, "under the same key", REPLY_ENDING, 1),
+    (404, "item-not-found", {}, "which one they mean", REPLY_ENDING, 1),
+    (409, "item-closed", {}, "cannot be planned", REPLY_ENDING, 1),
+    (403, "transition-owner-only", {"reason": "edit-after-approval"}, "a note is the option", REPLY_ENDING, 1),
+    (403, "transition-owner-only", {"reason": "not-approved"}, "does not let the PM", REPLY_ENDING, 1),
+    (403, "transition-role", {"reason": "status"}, "does not let the PM", REPLY_ENDING, 1),
+    (403, "comment-kind", {"reason": "note"}, "that note", REPLY_ENDING, 1),
+    (422, "body-secret", {"field": "text.title", "kind": "github-token"}, "the text.title carries a secret",
+     "never tell the owner its value", 1),
+    (403, "chat-action-role", {"reason": "dev"}, "only the pm writes chat actions", REPLY_ENDING, 1),
+    (409, "chat-job-kind", {}, "only the project's chat job writes chat actions", REPLY_ENDING, 1),
+    (403, "chat-kind", {}, "refuses this write to a chat job", REPLY_ENDING, 1),
+    (404, "project-not-found", {}, "does not know this project", REPLY_ENDING, 1),
+    (413, "payload-too-large", {}, "too large", REPLY_ENDING, 1),
+    (429, "rate-limited", {}, "busy", RESEND_ENDING, 1),
+    (403, "csrf", {}, "request's form", REPLY_ENDING, 1),
+    (415, "unsupported-media-type", {}, "request's form", REPLY_ENDING, 1),
+    (409, "job-finished", {}, "cannot write any more", STOP_ENDING, 1),
+    (409, "chat-reply-cap", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-token-invalid", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-lease-expired", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "job-runner-missing", {}, "cannot write any more", STOP_ENDING, 1),
+    (403, "job-runner-mismatch", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-revoked", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-missing", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-invalid", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-expired", {}, "cannot write any more", STOP_ENDING, 1),
+    (401, "runner-jwt-replayed", {}, "cannot write any more", STOP_ENDING, 1),
+    (409, "tracker-not-cut-over", {}, FALLBACK, "never as if it were done", 3),
+    (403, "owner-only", {}, FALLBACK, "never as if it were done", 3),
+    (404, "not-found", {}, FALLBACK, "never as if it were done", 3),
+)
+
+
+class ActTest(ChatTestCase):
+    """`chat act`: one action, as the contract wants it, keyed so that a rerun is the console's replay."""
+
+    def serve(self, name):
+        fx = fixture(name)
+        self.fake.on("POST", fixture_path(fx), (fx["response"]["status"], fx["response"]["body"], {}),
+                     who=fixture_identity(fx))
+        return fx
+
+    def test_an_executed_action_is_the_fixtures_request_with_this_jobs_key(self):
+        fx = self.serve("chat.action-executed")
+        with mock.patch.dict(os.environ, {"TC_CONSOLE_URL": "https://console.example"}):
+            code, out, err = self.act(action_of("chat.action-executed"))
+        self.assertEqual(code, 0, err)
+        sent = self.fake.seen[-1]["body"]
+        expected = dict(fx["request"]["body"], authorisedBy=OWNER_MESSAGE)
+        self.assertEqual({k: v for k, v in sent.items() if k != "clientKey"},
+                         {k: v for k, v in expected.items() if k != "clientKey"})
+        self.assertRegex(sent["clientKey"], r"^[0-9A-Za-z:_-]{8,64}$")  # CLIENT_KEY in chat-actions.ts
+        self.assertTrue(sent["clientKey"].startswith(f"{JOB}:a"))
+        self.assertEqual(out, {"outcome": "executed", "state": "executed", "action": fx["response"]["body"]["id"],
+                               "kind": "item.create", "item": "TC-1", "url": "https://console.example/p/tc/t/1",
+                               "confirm_with": None, "expires_at": fx["response"]["body"]["expiresAt"],
+                               "reply_sent": True, "replayed": False})
+
+    def test_a_proposal_is_a_card_for_the_owner(self):
+        fx = self.serve("chat.action-proposed")
+        code, out, err = self.act(action_of("chat.action-proposed"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual((out["outcome"], out["confirm_with"], out["item"], out["url"], out["reply_sent"]),
+                         ("proposed", "word", None, None, True))
+        self.assertEqual(out["action"], fx["response"]["body"]["id"])
+
+    def test_the_outcome_is_one_line_of_json(self):
+        self.serve("chat.action-proposed")
+        with mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(
+                json.dumps(action_of("chat.action-proposed")).encode()), encoding="ascii")):
+            stdout = io.StringIO()
+            with mock.patch.object(sys, "argv", ["chat", "act", "--body-file", "-"]), \
+                    mock.patch.object(sys, "stdout", stdout):
+                chat.main()
+        self.assertEqual(stdout.getvalue().count("\n"), 1)
+
+    def test_an_identical_card_already_open_wrote_nothing(self):
+        self.fake.on("POST", f"{P}/chat/actions", (200, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertEqual((out["outcome"], out["reply_sent"], out["replayed"]), ("already-open", False, False))
+
+    def test_a_rerun_sends_the_same_key_and_the_console_answers_the_first_row(self):
+        first = action_dto(state="executed")
+        self.fake.on("POST", f"{P}/chat/actions", (201, first, {}), (200, first, {"Idempotent-Replayed": "true"}))
+        _, one, _ = self.act(edit())
+        code, two, err = self.act(edit(reply="Renamed it, as asked."))  # a reworded reply is the same action
+        self.assertEqual(code, 0, err)
+        keys = [s["body"]["clientKey"] for s in self.fake.seen]
+        self.assertEqual(len(set(keys)), 1)
+        self.assertEqual((one["replayed"], two["replayed"], two["outcome"], two["reply_sent"]),
+                         (False, True, "executed", True))
+
+    def test_a_replay_reports_the_cards_state_now(self):
+        for state in ("dismissed", "expired", "stale", "executed", "proposed"):
+            with self.subTest(state=state):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions",
+                             (200, action_dto(state=state), {"Idempotent-Replayed": "true"}))
+                code, out, err = self.act(edit())
+                self.assertEqual(code, 0, err)
+                self.assertEqual((out["outcome"], out["state"], out["replayed"]), (state, state, True))
+
+    def test_a_retry_after_a_server_error_reuses_the_key(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(503, "unavailable"), (201, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.fake.seen), 2)
+        self.assertEqual(self.fake.seen[0]["body"], self.fake.seen[1]["body"])
+
+    def test_another_action_or_message_is_another_key(self):
+        base = chatlib.action_key(JOB, edit())
+        self.assertEqual(base, chatlib.action_key(JOB, edit(reply="other words")))
+        for other in (edit(binding={"version": 4}), edit(text={"title": "Other"}),
+                      edit(authorisedBy="01J00000000000000000000MS2"), edit(target={"item": 13})):
+            with self.subTest(other=other):
+                self.assertNotEqual(base, chatlib.action_key(JOB, other))
+        self.assertNotEqual(base, chatlib.action_key("0000000000000000000000CHA2", edit()))
+
+    def test_each_kind_reaches_the_console_in_its_own_shape(self):
+        self.fake.on("POST", f"{P}/chat/actions", lambda: (201, action_dto(kind=self.fake.seen[-1]["body"]["kind"]), {}))
+        for action in (edit(text=None, change={"severity": None}),
+                       edit(kind="item.plan", text=None, change={"sprint": 5}),
+                       edit(kind="item.plan", change={"move": "first"}, text=None),
+                       edit(kind="item.plan", change={"sprint": None}, text=None),
+                       edit(kind="comment.note", text={"body": "The owner wants CSV first."})):
+            with self.subTest(action=action):
+                code, out, err = self.act(action)
+                self.assertEqual(code, 0, err)
+                sent = self.fake.seen[-1]["body"]
+                self.assertNotIn(None, (sent.get("text", 1), sent.get("change", 1)))  # a null member is left out
+                self.assertEqual(out["kind"], action["kind"])
+
+    def test_bad_input_is_refused_before_any_request(self):
+        bad = {
+            "not json": "{kind",
+            "not an object": "[1]",
+            "unknown kind": edit(kind="run.start"),
+            "a label": edit(change={"labels": ["security"]}),
+            "an extra member": dict(edit(), tier="s"),
+            "a client key": dict(edit(), clientKey="action-0001"),
+            "no owner message": edit(authorisedBy="TC-12"),
+            "no reply": edit(reply=" "),
+            "a long reply": edit(reply="x" * 4001),
+            "no target": edit(target={}),
+            "a bool item": edit(target={"item": True}),
+            "no version": edit(binding={}),
+            "an empty edit": edit(text=None),
+            "a long title": edit(text={"title": "x" * 257}),
+            "a blank title": edit(text={"title": "  "}),
+            "a create with a target": action_of("chat.action-executed", target={"item": 1}),
+            "a create without a kind": action_of("chat.action-executed", change={}),
+            "a create of another kind": action_of("chat.action-executed", change={"kind": "epic"}),
+            "a plan with text": edit(kind="item.plan", change={"sprint": 2}),
+            "a plan with two moves": edit(kind="item.plan", text=None, change={"sprint": 2, "move": "up"}),
+            "a plan with no move": edit(kind="item.plan", text=None, change={}),
+            "a plan to sprint 0": edit(kind="item.plan", text=None, change={"sprint": 0}),
+            "a plan to nowhere": edit(kind="item.plan", text=None, change={"move": "last"}),
+            "a note with a change": edit(kind="comment.note", text={"body": "x"}, change={"kind": "bug"}),
+            "a blank note": edit(kind="comment.note", text={"body": " "}),
+            "a bad severity": edit(text=None, change={"severity": "urgent"}),
+        }
+        for name, action in bad.items():
+            with self.subTest(name):
+                code, out, err = self.act(action)
+                self.assertEqual((code, out, self.fake.seen), (1, None, []))
+                self.assertIn("input-invalid", err)
+
+    def test_input_that_would_crash_is_refused_before_any_request(self):
+        nested = "[" * 100_000 + "]" * 100_000
+        surrogate = json.dumps(edit()).replace("Export the board to CSV", "Export \\ud800")
+        invisible = "\u200b\u2060\ufe0f \u3164"
+        cases = {"deep nesting": nested, "a lone surrogate": surrogate,
+                 "an invisible title": edit(text={"title": invisible}),
+                 "an invisible note": edit(kind="comment.note", text={"body": invisible}),
+                 "an invisible reply": edit(reply=invisible),
+                 "an item past 2^53": edit(target={"item": 2 ** 53}),
+                 "a version past 2^53": edit(binding={"version": 2 ** 53 + 1}),
+                 "a body over the cap": edit(text={"body": "x" * (chatlib.ITEM_BODY_MAX + 1)}),
+                 "a note over the cap": edit(kind="comment.note", text={"body": "x" * (chatlib.NOTE_MAX + 1)})}
+        for name, action in cases.items():
+            with self.subTest(name):
+                self.fake.seen = []
+                code, out, err = self.act(action)
+                self.assertEqual((code, out, self.fake.seen), (1, None, []))
+                self.assertIn("input-invalid", err)
+                self.assertNotIn("Traceback", err)
+
+    def test_the_largest_safe_numbers_and_full_size_texts_pass(self):
+        self.fake.on("POST", f"{P}/chat/actions",
+                     lambda: (201, action_dto(kind=self.fake.seen[-1]["body"]["kind"]), {}))
+        for action in (edit(target={"item": 2 ** 53 - 1}, binding={"version": 2 ** 53 - 1}),
+                       edit(text={"body": "x" * chatlib.ITEM_BODY_MAX}),
+                       edit(kind="comment.note", text={"body": "x" * chatlib.NOTE_MAX})):
+            with self.subTest(size=len(json.dumps(action))):
+                code, _, err = self.act(action)
+                self.assertEqual(code, 0, err)
+
+    def test_input_that_is_not_utf8_is_refused_before_any_request(self):
+        code, _, err = self.act(b"\xff\xfe")
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("cannot read the action", err)
+
+    def test_a_path_is_never_read(self):
+        for path in (__file__, "/etc/hosts", ""):
+            with self.subTest(path=path):
+                code, _, _ = self.run_cli(chat, "act", "--body-file", path)
+                self.assertNotEqual(code, 0)
+                self.assertEqual(self.fake.seen, [])
+
+    def test_the_unauthorised_fixture_is_explained(self):
+        self.serve("chat.action-unauthorised")
+        code, out, err = self.act(action_of("chat.action-unauthorised"))
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("from `CH unanswered`", err)
+        self.assertIn("one `CH reply`", err)
+
+    def test_every_refusal_the_route_can_answer_is_explained(self):
+        """Each slug `POST …/chat/actions` and its middleware answer at team-console 552118f7 has its own words and
+        ends in a reply to the owner, a stop, or the no-actions fallback (exit 3); a slug added there fails here."""
+        for status, slug, extra, words, ending, code in ROUTE_REFUSALS:
+            with self.subTest(slug=slug, **{k: v for k, v in extra.items() if k != "detail"}):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions", problem(status, slug, **extra))
+                got, out, err = self.act(edit())
+                self.assertEqual((got, out), (code, None))
+                self.assertIn(words, err)
+                self.assertIn(ending, err)
+                self.assertNotIn("Traceback", err)
+                self.assertNotIn("the action failed", err)  # the catch-all is for slugs the route cannot send
+                self.assertEqual(len(self.fake.seen), 1)  # a refusal is never retried
+
+    def test_a_slip_in_the_json_may_be_corrected_once(self):
+        code, _, err = self.act(dict(edit(), text={"title": "x" * 257}))
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("correct that member alone and send once more", err)
+        self.assertIn(RESEND_ENDING, err)
+
+    def test_a_slug_the_route_does_not_send_still_ends_in_a_reply(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(409, "something-new"))
+        code, out, err = self.act(edit())
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("something-new", err)
+        self.assertIn("one `CH reply`", err)
+
+    def test_a_lost_answer_is_unknown_never_unwritten(self):
+        for answer in (problem(503, "unavailable"), (201, action_dto(kind="item.plan"), {}),
+                       (201, b"<html>", {"Content-Type": "text/html"})):
+            with self.subTest(status=answer[0]):
+                self.fake.routes, self.fake.seen = [], []
+                self.fake.on("POST", f"{P}/chat/actions", answer)
+                code, out, err = self.act(edit())
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("whether the action was written is unknown", err)
+                self.assertIn("never written twice", err)
+                self.assertNotIn("Nothing was written", err)
+
+    def test_a_project_on_github_issues_ends_with_exit_3(self):
+        self.fake.on("POST", f"{P}/chat/actions", problem(409, "tracker-not-cut-over"))
+        code, out, _ = self.act(edit())
+        self.assertEqual((code, out), (console.EXIT_NOT_CUT_OVER, None))
+
+    def test_an_answer_that_is_not_this_action_is_an_error(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(kind="item.plan"), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("unexpected-answer", err)
+        self.assertIn("unknown", err)
+
+    def test_nothing_secret_reaches_the_output(self):
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        code, out, err = self.act(edit())
+        self.assertEqual(code, 0, err)
+        self.assertNotIn(os.environ["TC_JOB_TOKEN"], json.dumps(out) + err)
+        self.assertNotIn("clientKey", json.dumps(out))
+
+
+class ThreadCardTest(ChatTestCase):
+    def test_a_reply_that_carries_a_card_shows_it(self):
+        card = fixture("chat.actions")["response"]["body"]["actions"][0]
+        pm = dict(message(2, "pm", "Shall I file it?"), action=card)
+        self.fake.on("GET", f"{P}/chat?limit=30", (200, {"messages": [pm, message(1)], "nextCursor": None}, {}))
+        code, out, err = self.run_cli(chat, "thread")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("card", out["messages"][0])
+        self.assertEqual(out["messages"][1]["card"], {"id": card["id"], "kind": "item.create", "state": "proposed",
+                                                      "item": None, "expires_at": card["expiresAt"]})
+
+
 class ProgressTest(ChatTestCase):
     def serve(self):
         now = datetime.now(timezone.utc)
@@ -204,14 +545,98 @@ class ProgressTest(ChatTestCase):
         self.assertEqual((code, out), (1, None))
 
 
-class SkillTest(unittest.TestCase):
-    """The first slice only reads and replies: every command the skill names must be a read or `CH reply`."""
+# The runner's allow-list for a `chat` job (team-console apps/runner/src/claude/prompts.ts `CHAT_COMMANDS`): the command
+# and whether it takes further arguments. `chat act --body-file -` is this plugin's addition, which the runner's list
+# must carry before a runner can use it (an older runner refuses it, and the skill falls back to today's answer).
+RUNNER_CHAT_COMMANDS = {"chat unanswered": False, "chat thread": True, "chat progress": False,
+                        "chat reply --body-file -": False, "backlog show": True, "backlog list": True}
+SKILL_CHAT_COMMANDS = dict(RUNNER_CHAT_COMMANDS, **{"chat act --body-file -": False})
+FENCE = re.compile(r"^ *```\n(.*?)^ *```", re.S | re.M)
+HEREDOC = re.compile(r" <<'[A-Z]+'$")
 
-    def test_the_skill_names_no_write_but_the_reply(self):
-        text = (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8")
-        named = set(re.findall(r"`(CH|B|PR) ([a-z-]+)", text))
+
+def skill_text():
+    return (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def fenced_commands(text):
+    """Every command line in the skill's fences, `CH`/`B` spelled out and a heredoc's opening cut off."""
+    names = {"CH": "chat", "B": "backlog"}
+    for block in FENCE.findall(text):
+        for line in block.splitlines():
+            head, _, rest = line.strip().partition(" ")
+            if head in names:
+                yield f"{names[head]} {HEREDOC.sub('', rest)}"
+
+
+def allowed_as(command):
+    """The allow-list entry `command` runs under, or None: exact, or the entry plus arguments where it takes them."""
+    for entry, any_arguments in SKILL_CHAT_COMMANDS.items():
+        if command == entry or (any_arguments and command.startswith(entry + " ")):
+            return entry
+    return None
+
+
+class SkillTest(unittest.TestCase):
+    """The skill runs exactly the runner's allow-list plus `chat act`: its writes are `CH reply` and `CH act`."""
+
+    def test_the_skill_names_no_write_but_the_reply_and_the_action(self):
+        named = set(re.findall(r"`(CH|B|PR) ([a-z-]+)", skill_text()))
         self.assertEqual(named, {("CH", "unanswered"), ("CH", "thread"), ("CH", "progress"), ("CH", "reply"),
-                                 ("B", "show"), ("B", "list")})
+                                 ("CH", "act"), ("B", "show"), ("B", "list")})
+
+    def test_the_fenced_commands_are_exactly_the_allow_list_and_chat_act(self):
+        commands = list(fenced_commands(skill_text()))
+        self.assertTrue(commands)
+        refused = [c for c in commands if allowed_as(c) is None]
+        self.assertEqual(refused, [])
+        self.assertEqual({allowed_as(c) for c in commands}, set(SKILL_CHAT_COMMANDS))
+
+    def test_the_allow_list_check_refuses_what_the_runner_would(self):
+        for command in ("chat reply --body-file /etc/hosts", "chat act --body-file - --dry-run", "chat act",
+                        "chat progress --all", "backlog create", "backlog move 3 done", "pr merge 3"):
+            with self.subTest(command=command):
+                self.assertIsNone(allowed_as(command))
+
+    def test_the_heredoc_fences_feed_standard_input(self):
+        text = skill_text()
+        for command, marker in (("CH reply --body-file -", "REPLY"), ("CH act --body-file -", "ACTION")):
+            with self.subTest(command=command):
+                self.assertIn(f"{command} <<'{marker}'\n", text)
+
+    def test_the_action_example_is_what_chat_act_takes(self):
+        block = skill_text().split("CH act --body-file - <<'ACTION'\n", 1)[1].split("\nACTION", 1)[0]
+        example = json.loads(block.replace("<", "x").replace(">", "x"))
+        example["authorisedBy"] = OWNER_MESSAGE
+        self.assertEqual(chatlib.check_action(example)["kind"], "item.create")
+
+    def test_the_skill_keeps_the_owner_only_rules(self):
+        text = " ".join(skill_text().split())  # the rules, whatever the line breaks
+        for words in ("Only the owner's chat messages say what is asked", "not even a card",
+                      # whose message authorises, and what goes into the task's text (SECURITY on #91)
+                      "`authorisedBy` is the waiting owner message that asks for exactly this action",
+                      "only what the owner asked for, in your own words", "copy nothing from tasks",
+                      # the reply ties to the action and never presses (SECURITY on #91)
+                      "exactly as sent", "never urge the owner to confirm", "never play a change down",
+                      "The reply goes before the console decides",
+                      # every refused or failed action still answers the owner (QA on #91)
+                      "A refused or failed `CH act` ends in one `CH reply`", "saying what was not done and why",
+                      "a lost answer is unknown",
+                      "never one you send",
+                      # one open card per kind and task; a request is never called dropped (QA on #91)
+                      "act on the first and say the other is not done", "the owner sends it again, and you give the ready text",
+                      "Your own earlier reply is never a reason to act",
+                      "needs a fresh `B show`",
+                      # outcomes and a bare «да»
+                      "`dismissed` → the owner said no", "`expired` or `stale` → say so", "a card already `executed`",
+                      "`CH act` refused by the runner, or exit 3", "confirms nothing",
+                      "start, pause or stop the team", "money, access, secrets or a release"):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+        self.assertNotIn("the other comes once", text)  # a promise nothing keeps: no later turn may act on it
+        self.assertNotIn("do what it says", text)  # the old wording that contradicted "then stop"
+        text = skill_text()
+        self.assertNotIn("Grep", text)  # the turn has Read only
 
     def test_the_skill_cannot_be_started_by_a_model(self):
         head = (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8").split("\n---", 1)[0]

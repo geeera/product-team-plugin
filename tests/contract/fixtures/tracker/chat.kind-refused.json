@@ -1,0 +1,27 @@
+{
+  "route": "POST /api/v1/projects/:slug/items",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/items",
+    "body": {
+      "title": "Export the board to CSV",
+      "kind": "feature"
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "type": "https://team-console/problems/chat-kind",
+      "title": "Forbidden",
+      "status": 403,
+      "instance": "request-id",
+      "detail": "A chat job reads the project and writes its replies only"
+    }
+  }
+}

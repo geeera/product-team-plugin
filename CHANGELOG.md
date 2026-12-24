@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Console lock moved to team-console `552118f7` (team-console#1553 slice 2a, #1555).** The tracker fixtures are
+  re-copied: the chat actions (`chat.action-executed|-proposed|-unauthorised`, `chat.actions`), the `chat` job's
+  refusal of a matrix write (`chat.kind-refused`) and the attachments. The vendored `tc-design` build follows the
+  same lock.
+
 ## 0.13.0
 
 The PM chat for the console and a minimum release age for dependency bumps (team-console#1553, #85). No breaking

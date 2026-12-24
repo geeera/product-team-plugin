@@ -1,0 +1,26 @@
+{
+  "route": "POST /api/v1/projects/:slug/items/:key/attachments",
+  "as": {
+    "kind": "job",
+    "role": "dev",
+    "items": [1]
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/items/TC-1/attachments",
+    "body": {
+      "ids": ["{attachment}"]
+    }
+  },
+  "response": {
+    "status": 403,
+    "body": {
+      "type": "https://team-console/problems/attachment-link-role",
+      "title": "Forbidden",
+      "status": 403,
+      "instance": "request-id",
+      "detail": "Files are linked to an item by the owner and the PM",
+      "reason": "dev"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "route": "GET /api/v1/projects/:slug/attachments/:id",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/attachments/{attachment}"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "id": "00000000000000000000000001",
+      "name": "Снимок экрана.png",
+      "sizeBytes": 64,
+      "mediaType": "image/png",
+      "kind": "image",
+      "state": "ready",
+      "deletedReason": null,
+      "parentId": null,
+      "frameMs": null,
+      "createdAt": "2026-11-12T10:00:00.000Z",
+      "readyAt": "2026-11-12T10:00:00.000Z",
+      "deletedAt": null
+    }
+  }
+}

@@ -216,6 +216,7 @@ def check_action(action: Any) -> Dict[str, Any]:
         _item_parts(action)
         text = _members(action.get("text", {}), "text", ("title", "body"))
         change = _members(action.get("change", {}), "change", ("kind", "severity"))
+        # This and the plan's rule below mirror checkChatActionInput; `action_of_form` judges both first, in form words.
         if not text and not change:
             raise _invalid("text", "an edit names a title, body, kind or severity")
         _item_fields(text, change)
@@ -247,10 +248,11 @@ def action_key(job: str, action: Dict[str, Any]) -> str:
     return f"{job}:a{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
 
 
-# The plain form `chat act` reads (#1600): the Claude CLI under the chat turn's flags refuses a here-document with
-# `{` before `"`, so JSON never reaches this script. `name: value` lines, then the multi-line texts as blocks.
+# The plain form `chat act` reads (#1600): the Claude CLI under the chat turn's flags refuses a command holding a
+# straight quote or apostrophe while a curly brace is open, so JSON never reaches this script. `name: value` lines,
+# then the reply block, then the optional body block: a `reply:` copied into a body is always a repeat, refused.
 FIELDS = ("kind", "item", "version", "authorised-by", "sprint", "move", "item-kind", "severity", "title")
-BLOCKS = ("body", "reply")
+BLOCKS = ("reply", "body")  # in this order
 BLOCK_INDENT = "  "
 # Which names each kind takes, and which it needs (`body` of a create is optional, of a note required).
 FORM_NAMES = {
@@ -263,20 +265,48 @@ FORM_NAMES = {
     "comment.note": ({"kind", "authorised-by", "item", "version", "body", "reply"},
                      {"kind", "authorised-by", "item", "version", "body", "reply"}),
 }
+EDITED_NAMES = {"title", "body", "item-kind", "severity"}
 _FIELD_LINE = re.compile(r"([a-z][a-z-]*):(?: (.*))?\Z")
 _DIGITS = re.compile(r"[0-9]{1,20}\Z")
+
+
+def _breaks_a_line(char: str) -> bool:
+    # A control character or a Unicode line or paragraph separator: some reader of the value would end the line there.
+    return unicodedata.category(char) in ("Cc", "Zl", "Zp")
 
 
 FORM_NAME_OF = {"text.title": "title", "text.body": "body", "change.kind": "item-kind",
                 "change.severity": "severity", "change.sprint": "sprint", "change.move": "move", "target.item": "item",
                 "binding.version": "version", "authorisedBy": "authorised-by"}
+# A whole JSON member the console may name in a refusal, said as the form lines that make it.
+FORM_LINES_OF = {"text": "title: or body:", "change": "item-kind:, severity:, sprint: or move:", "target": "item:",
+                 "binding": "version:"}
+
+
+def form_field_of(field: Optional[str]) -> str:
+    """A request member's name as the PM wrote it in the form."""
+    if not field:
+        return "the action"
+    if field in FORM_LINES_OF:
+        return FORM_LINES_OF[field]
+    if field in FORM_NAME_OF:
+        return FORM_NAME_OF[field] + ":"
+    return field + ":" if field in FIELDS + BLOCKS else field
+
+
+def form_words(detail: str) -> str:
+    """A judgement worded with the request's member names, worded with the form's instead."""
+    for member, form_name in FORM_NAME_OF.items():
+        detail = detail.replace(member, f"{form_name}:")
+    return re.sub(r"\bnull\b", "none", detail)
 
 
 def parse_form(raw: str) -> Dict[str, str]:
-    """The names and values of the plain form, strictly: `name: value` lines first, then `body:` and `reply:`
-    blocks whose every line starts with two spaces (an empty line is an empty block line). A line in a block can
-    therefore never be read as a field or end the block, whatever it says; an unindented line after a block must
-    be the next block's header, so a forgotten indent is refused, never taken as a field."""
+    """The names and values of the plain form, strictly: `name: value` lines first, then the `reply:` block, then
+    an optional `body:` block, every block line starting with two spaces (an empty line is an empty block line). A
+    line in a block can therefore never be read as a field or end the block, whatever it says; an unindented line
+    after a block must be the next block's header, so a forgotten indent is refused, never taken as a field, and a
+    `reply:` after the body is refused too. A field line holds no control character or line separator."""
     values: Dict[str, str] = {}
     block: Optional[str] = None
     lines: List[str] = []
@@ -295,29 +325,36 @@ def parse_form(raw: str) -> Dict[str, str]:
         if block is not None and (line.startswith(BLOCK_INDENT) or not line.strip()):
             lines.append(line[len(BLOCK_INDENT):] if line.startswith(BLOCK_INDENT) else "")
             continue
-        if not line.strip():
+        where = f"line {number}"
+        breaking = next((char for char in line if _breaks_a_line(char)), None)
+        if not line.strip() and breaking is None:
             continue  # a blank line between fields
         match = _FIELD_LINE.match(line.rstrip())
+        if match is None and block is not None:
+            raise _invalid(where, f"{where} is not indented: every line of {block}: starts with two spaces")
+        if breaking is not None:
+            raise _invalid(where, f"{where} holds U+{ord(breaking):04X}: a `name: value` line holds no control "
+                                  "character or line separator")
         if match is None:
-            where = f"line {number}"
-            if block is not None:
-                raise _invalid(where, f"{where} is not indented: every line of {block}: starts with two spaces")
             raise _invalid(where, f"{where} is not a `name: value` line")
         name, value = match.group(1), (match.group(2) or "").strip()
         if name not in FIELDS + BLOCKS:
-            raise _invalid(name, f"{name}: is not a name of the form; the names are {', '.join(FIELDS + BLOCKS)}")
+            raise _invalid(name, f"{name}: is not a name of the form; the names are "
+                                 f"{', '.join(n + ':' for n in FIELDS + BLOCKS)}")
         if name in values or name == block:
             raise _invalid(name, f"{name}: is given twice")
         if name in BLOCKS:
             if value:
                 raise _invalid(name, f"{name}: stands alone on its line; its text follows, each line indented by two "
                                      "spaces")
+            if name == "reply" and block == "body":
+                raise _invalid(name, "reply: comes before body:, right after the `name: value` lines")
             if block is not None:
                 close()
             block, lines = name, []
             continue
         if block is not None:
-            raise _invalid(name, f"{name}: comes after a block; the `name: value` lines come before body: and reply:")
+            raise _invalid(name, f"{name}: comes after a block; the `name: value` lines come before reply: and body:")
         if not value:
             raise _invalid(name, f"{name}: has no value")
         values[name] = value
@@ -347,6 +384,11 @@ def action_of_form(values: Dict[str, str]) -> Dict[str, Any]:
     missing = sorted(required - set(values))
     if missing:
         raise _invalid(missing[0], f"{kind} needs {', '.join(n + ':' for n in missing)}")
+    if kind == "item.edit" and not EDITED_NAMES & set(values):
+        raise _invalid("title", "item.edit names what changes: title:, body:, item-kind: or severity:")
+    if kind == "item.plan" and ("sprint" in values) == ("move" in values):
+        raise _invalid("sprint", "item.plan names exactly one of sprint: (a number, or none) and move: (first, up or "
+                                 "down)")
     action: Dict[str, Any] = {"kind": kind, "authorisedBy": values["authorised-by"], "reply": values["reply"]}
     if kind == "item.create":
         action["target"], action["binding"] = {}, {}
@@ -379,11 +421,7 @@ def act(raw: str) -> Dict[str, Any]:
         action = check_action(parsed)
     except ConsoleError as exc:
         # The judgement speaks the request's member names; the PM wrote the form's.
-        name = FORM_NAME_OF.get(exc.field or "", exc.field)
-        detail = exc.detail
-        for member, form_name in FORM_NAME_OF.items():
-            detail = detail.replace(member, f"{form_name}:")
-        raise _invalid(name or "action", detail) from None
+        raise _invalid(FORM_NAME_OF.get(exc.field or "", exc.field) or "action", form_words(exc.detail)) from None
     body = dict(action, clientKey=action_key(own_job_id(), action))
     status, dto, headers = console.request_with_status("POST", console.project_path("chat", "actions"), body)
     if not isinstance(dto, dict) or not console.is_ulid(dto.get("id")) or not isinstance(dto.get("state"), str) \
@@ -424,7 +462,7 @@ TELL = ("Nothing was written: tell the owner in one `CH reply` what was not done
 TELL_UNLESS_RESENT = ("Nothing was written. Only if you do not send it again, or that send fails too: tell the owner in "
                       "one `CH reply` what was not done and why; never pick another sprint, place or task yourself")
 RESENDABLE_SLUGS = ("chat-action-stale", "chat-action-conflict", "rate-limited", "chat-action-invalid", "input-invalid")
-FIX_MEMBER = "If it is a slip in your JSON, correct that member alone and send once more"
+FIX_MEMBER = "If it is a slip in the form, correct that line alone and send once more"
 STOP = "Nothing was written and this job can write nothing more: stop"
 NO_ACTIONS = ("this console takes no chat actions here ({slug}). Nothing was written: answer in one `CH reply` as "
               "before, where the owner does it and the ready text, never as if it were done")
@@ -474,13 +512,14 @@ def act_refusal(exc: ConsoleError) -> str:
         return (f"the {exc.field or 'action'} carries a secret ({exc.kind or 'credential'}) (body-secret): remove it "
                 "and send again, never tell the owner its value")
     if slug == "chat-action-invalid":
-        why = (f"the console refused the action at {exc.field or 'action'}: {exc.detail} (chat-action-invalid). "
-               f"{FIX_MEMBER}")
+        why = (f"the console refused the action: {form_words(exc.detail or '')} (chat-action-invalid, "
+               f"{form_field_of(exc.field)}). {FIX_MEMBER}")
     elif slug == "input-invalid":
         why = f"the action was not sent ({exc}). {FIX_MEMBER}"
     elif slug == "item-invalid":
-        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{exc.field or 'a member'} is not valid"
-        why = f"{what} (item-invalid, {exc.field or 'action'}): {exc.detail}"
+        field = form_field_of(exc.field)
+        what = "that sprint is closed or unknown" if exc.field == "sprint" else f"{field} is not valid"
+        why = f"{what} (item-invalid, {field}): {form_words(exc.detail or '')}"
     elif slug == "chat-action-unauthorised":
         why = _unauthorised(exc.reason)
     elif slug == "chat-action-cap":

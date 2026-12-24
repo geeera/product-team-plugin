@@ -384,6 +384,7 @@ class ActTest(ChatTestCase):
                  "a note over the cap": edit(kind="comment.note", text={"body": "x" * (chatlib.NOTE_MAX + 1)})}
         for name, action in cases.items():
             with self.subTest(name):
+                self.fake.seen = []
                 code, out, err = self.act(action)
                 self.assertEqual((code, out, self.fake.seen), (1, None, []))
                 self.assertIn("input-invalid", err)

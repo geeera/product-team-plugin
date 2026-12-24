@@ -274,8 +274,8 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
   # Signed verdicts (#1105): a claimed job with a real job token (tcj_, its hash in jobs.token_hash) behind
   # tests/contract/runner-stand-in.py, which serves the job socket as the runner would — `/ops/sign-verdict` with a
   # role key it registers through `POST /runner/keys`, the API with the token plus the runner's JWT.
-  SOCKS="$(mktemp -d /tmp/tc-rl.XXXXXX)"; STAND_IN_PIDS=()
-  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; for p in "${STAND_IN_PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rm -rf "$KEYFILE" "$MOCK_LOG" "$SOCKS"' EXIT
+  SOCKS="$(mktemp -d /tmp/tc-rl.XXXXXX)"
+  trap '[[ -n "$MOCK_PID" ]] && kill "$MOCK_PID" 2>/dev/null; [[ -f "$SOCKS/pids" ]] && xargs kill < "$SOCKS/pids" 2>/dev/null; rm -rf "$KEYFILE" "$MOCK_LOG" "$SOCKS"' EXIT
   claim_token() {  # job: the claim with a real job token; prints the token
     local token
     token="tcj_$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
@@ -286,7 +286,11 @@ print(head + "." + base64.urlsafe_b64encode(key.sign(head.encode())).decode().rs
     echo "$token"
   }
   stand_in() {  # job token [role pr head]: starts the stand-in socket for that job; prints its path
-    local sock="$SOCKS/$1.sock" config="$SOCKS/$1.json" ready=""
+    local folder="$SOCKS/jobs/$1" config="$SOCKS/$1.json" ready=""
+    local sock="$folder/sock/tc.sock"
+    # The job folder a runner makes: the scripts take the job's id, socket and temp folder from it (ptlib/jobroot.py).
+    mkdir -p "$folder/sock" "$folder/tmp"
+    [[ -d "$folder/clone" ]] || git clone -q --shared "$ROOT" "$folder/clone"
     python3 -c '
 import json, sys
 job, token, role, pr, head, api, runner, key, project, out = sys.argv[1:11]
@@ -295,7 +299,7 @@ json.dump({"api": api, "project": project, "runner": runner, "runner_key": key, 
            "audience": "team-console:local"}, open(out, "w"))
 ' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${TC_API_URL%/api/v1}" "$RUNNER" "$KEYFILE" "$TC_PROJECT" "$config"
     python3 "$ROOT/tests/contract/runner-stand-in.py" "$sock" "$config" > "$SOCKS/$1.out" 2>>"$SOCKS/stand-in.log" &
-    STAND_IN_PIDS+=($!)
+    echo "$!" >> "$SOCKS/pids"  # a file: this function runs in a subshell, whose variables the exit trap never sees
     for _ in $(seq 1 30); do grep -q '^ready' "$SOCKS/$1.out" 2>/dev/null && ready=1 && break; sleep 0.2; done
     [[ -n "$ready" ]] || { echo "stand-in for $1 did not start" >&2; cat "$SOCKS/stand-in.log" >&2; return 1; }
     echo "stand-in for job $1: $(cat "$SOCKS/$1.out") (role key id)" >&2
@@ -304,17 +308,17 @@ json.dump({"api": api, "project": project, "runner": runner, "runner_key": key, 
   sock_pr() {  # sock token job args…: `pr` as a token-holding job behind its socket, against the GitHub mock
     local sock="$1" token="$2" job="$3"; shift 3
     echo "--- job ${job} over its socket: pr $* ---" >&2
-    env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID -u PT_REVIEW_APP_KEY_FILE \
-      -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock PT_GITHUB_API="http://127.0.0.1:$MOCK_PORT" \
-      PT_REPO=geeera/team-console TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" \
-      TC_JOB_ID="$job" TC_JOB_TOKEN="$token" python3 "$SCRIPTS/pr" "$@"
+    (cd "${sock%/sock/tc.sock}/clone" && env -u PT_TEAM_APP_ID -u PT_TEAM_APP_KEY_FILE -u PT_REVIEW_APP_ID \
+      -u PT_REVIEW_APP_KEY_FILE -u PT_OWNER_TOKEN -u PT_REVIEW_TOKEN GH_TOKEN=run-local-mock \
+      PT_REPO=geeera/team-console TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
+      python3 "$ROOT/tests/contract/job-run.py" "http://127.0.0.1:$MOCK_PORT" pr "$@")
     local code=$?; echo; return $code
   }
   sock_backlog() {  # sock token job args…
     local sock="$1" token="$2" job="$3"; shift 3
     echo "--- job ${job} over its socket: backlog $* ---"
-    TC_API_URL=http://runner.local/api/v1 TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
-      python3 "$SCRIPTS/backlog" "$@"
+    (cd "${sock%/sock/tc.sock}/clone" && TC_RUNNER_SOCKET="$sock" TC_JOB_ID="$job" TC_JOB_TOKEN="$token" \
+      python3 "$SCRIPTS/backlog" "$@")
     echo
   }
 

@@ -1,8 +1,9 @@
 """The team console's tracker API (geeera/team-console ADR 0006) for the plugin scripts.
 
-A job gets exactly these variables from its runner: TC_API_URL (the base, already ending in /api/v1), TC_JOB_TOKEN,
-TC_PROJECT (its project slug), TC_RUNNER_SOCKET (HTTP over the runner's Unix socket, whose proxy adds the runner's
-own credentials) and TC_CONSOLE_URL (the public origin, for links). The client sends `Authorization: Bearer
+A run is configured by TC_API_URL (the base, already ending in /api/v1), TC_JOB_TOKEN, TC_PROJECT (its project slug),
+TC_RUNNER_SOCKET (HTTP over the runner's Unix socket, whose proxy adds the runner's own credentials) and
+TC_CONSOLE_URL (the public origin, for links). In a runner's job the address, the socket and the job's id are the job
+folder's, whatever the variables said (`jobroot`). The client sends `Authorization: Bearer
 <TC_JOB_TOKEN>` and otherwise only the headers that proxy forwards; it never writes the token into an error, a log
 line or an exception chain. Everything the console returns is data: callers validate it, never act on its text.
 """
@@ -22,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Set, Tuple, Union
 
-from . import transport
+from . import jobroot, transport
 
 # The runner's proxy cuts a request at 60 s; an attempt must give up first so its retry still has a chance.
 ATTEMPT_DEADLINE = 55.0
@@ -627,12 +628,11 @@ ORCHESTRATE_MAX_STEPS = 20  # owner decision 2026-11-26, the console's constant
 JOB_ITEMS_MAX = 100
 JOB_STATES = ("queued", "claimed", "running", "finished", "failed", "lost", "cancelled")
 LIVE_JOB_STATES = ("queued", "claimed", "running")
-_ULID = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 PREVIOUS_STEP_PAGES = 3  # the per-job read budget (#537) is small: a previous step is never far back
 
 
 def is_ulid(value: Any) -> bool:
-    return isinstance(value, str) and bool(_ULID.match(value))
+    return isinstance(value, str) and bool(jobroot.JOB_ID.fullmatch(value))
 
 
 def job_id(environ: Optional[Mapping[str, str]] = None) -> str:
@@ -642,7 +642,7 @@ def job_id(environ: Optional[Mapping[str, str]] = None) -> str:
     if not value:
         raise ConsoleError("TC_JOB_ID is not set: run this inside a console job (a runner too old to set it cannot "
                            "run `orchestrate` or `task` jobs)", type="config-missing", field="TC_JOB_ID")
-    if not _ULID.match(value):
+    if not is_ulid(value):
         raise ConsoleError("TC_JOB_ID is not a job id (a 26-character ULID)", type="config-invalid", field="TC_JOB_ID")
     return value
 

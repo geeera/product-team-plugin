@@ -247,10 +247,11 @@ def action_key(job: str, action: Dict[str, Any]) -> str:
     return f"{job}:a{hashlib.sha256(canonical.encode('utf-8')).hexdigest()[:24]}"
 
 
-# The plain form `chat act` reads (#1600): the Claude CLI under the chat turn's flags refuses a here-document with
-# `{` before `"`, so JSON never reaches this script. `name: value` lines, then the multi-line texts as blocks.
+# The plain form `chat act` reads (#1600): the Claude CLI under the chat turn's flags refuses a command holding a
+# straight quote or apostrophe while a curly brace is open, so JSON never reaches this script. `name: value` lines,
+# then the reply block, then the optional body block: a `reply:` copied into a body is always a repeat, refused.
 FIELDS = ("kind", "item", "version", "authorised-by", "sprint", "move", "item-kind", "severity", "title")
-BLOCKS = ("body", "reply")
+BLOCKS = ("reply", "body")  # in this order
 BLOCK_INDENT = "  "
 # Which names each kind takes, and which it needs (`body` of a create is optional, of a note required).
 FORM_NAMES = {
@@ -263,8 +264,14 @@ FORM_NAMES = {
     "comment.note": ({"kind", "authorised-by", "item", "version", "body", "reply"},
                      {"kind", "authorised-by", "item", "version", "body", "reply"}),
 }
+EDITED_NAMES = {"title", "body", "item-kind", "severity"}
 _FIELD_LINE = re.compile(r"([a-z][a-z-]*):(?: (.*))?\Z")
 _DIGITS = re.compile(r"[0-9]{1,20}\Z")
+
+
+def _breaks_a_line(char: str) -> bool:
+    # A control character or a Unicode line or paragraph separator: some reader of the value would end the line there.
+    return unicodedata.category(char) in ("Cc", "Zl", "Zp")
 
 
 FORM_NAME_OF = {"text.title": "title", "text.body": "body", "change.kind": "item-kind",
@@ -273,10 +280,11 @@ FORM_NAME_OF = {"text.title": "title", "text.body": "body", "change.kind": "item
 
 
 def parse_form(raw: str) -> Dict[str, str]:
-    """The names and values of the plain form, strictly: `name: value` lines first, then `body:` and `reply:`
-    blocks whose every line starts with two spaces (an empty line is an empty block line). A line in a block can
-    therefore never be read as a field or end the block, whatever it says; an unindented line after a block must
-    be the next block's header, so a forgotten indent is refused, never taken as a field."""
+    """The names and values of the plain form, strictly: `name: value` lines first, then the `reply:` block, then
+    an optional `body:` block, every block line starting with two spaces (an empty line is an empty block line). A
+    line in a block can therefore never be read as a field or end the block, whatever it says; an unindented line
+    after a block must be the next block's header, so a forgotten indent is refused, never taken as a field, and a
+    `reply:` after the body is refused too. A field line holds no control character or line separator."""
     values: Dict[str, str] = {}
     block: Optional[str] = None
     lines: List[str] = []
@@ -295,13 +303,17 @@ def parse_form(raw: str) -> Dict[str, str]:
         if block is not None and (line.startswith(BLOCK_INDENT) or not line.strip()):
             lines.append(line[len(BLOCK_INDENT):] if line.startswith(BLOCK_INDENT) else "")
             continue
-        if not line.strip():
+        where = f"line {number}"
+        breaking = next((char for char in line if _breaks_a_line(char)), None)
+        if not line.strip() and breaking is None:
             continue  # a blank line between fields
         match = _FIELD_LINE.match(line.rstrip())
+        if match is None and block is not None:
+            raise _invalid(where, f"{where} is not indented: every line of {block}: starts with two spaces")
+        if breaking is not None:
+            raise _invalid(where, f"{where} holds U+{ord(breaking):04X}: a `name: value` line holds no control "
+                                  "character or line separator")
         if match is None:
-            where = f"line {number}"
-            if block is not None:
-                raise _invalid(where, f"{where} is not indented: every line of {block}: starts with two spaces")
             raise _invalid(where, f"{where} is not a `name: value` line")
         name, value = match.group(1), (match.group(2) or "").strip()
         if name not in FIELDS + BLOCKS:
@@ -312,12 +324,14 @@ def parse_form(raw: str) -> Dict[str, str]:
             if value:
                 raise _invalid(name, f"{name}: stands alone on its line; its text follows, each line indented by two "
                                      "spaces")
+            if name == "reply" and block == "body":
+                raise _invalid(name, "reply: comes before body:, right after the `name: value` lines")
             if block is not None:
                 close()
             block, lines = name, []
             continue
         if block is not None:
-            raise _invalid(name, f"{name}: comes after a block; the `name: value` lines come before body: and reply:")
+            raise _invalid(name, f"{name}: comes after a block; the `name: value` lines come before reply: and body:")
         if not value:
             raise _invalid(name, f"{name}: has no value")
         values[name] = value
@@ -347,6 +361,11 @@ def action_of_form(values: Dict[str, str]) -> Dict[str, Any]:
     missing = sorted(required - set(values))
     if missing:
         raise _invalid(missing[0], f"{kind} needs {', '.join(n + ':' for n in missing)}")
+    if kind == "item.edit" and not EDITED_NAMES & set(values):
+        raise _invalid("title", "item.edit names what changes: title:, body:, item-kind: or severity:")
+    if kind == "item.plan" and ("sprint" in values) == ("move" in values):
+        raise _invalid("sprint", "item.plan names exactly one of sprint: (a number, or none) and move: (first, up or "
+                                 "down)")
     action: Dict[str, Any] = {"kind": kind, "authorisedBy": values["authorised-by"], "reply": values["reply"]}
     if kind == "item.create":
         action["target"], action["binding"] = {}, {}

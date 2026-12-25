@@ -6,6 +6,25 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The job skills spell each command as the runner's list does (team-console#1567).** `orchestrate`, `review` and
+  `task` list the commands their kind of job may run, written out as `.claude/product-team/scripts/pr …` and
+  `.claude/product-team/scripts/backlog …`, one plain command per call, long text on standard input under a marker
+  made up for that command, and name the commands the job leaves alone. A test compares each skill with its list.
+  - `orchestrate` no longer fetches: the runner syncs the clone. A move whose note was not stored is named in the
+    summary.
+  - `review` never checks out the PR head or runs its code. It reads the change with `pr diff`, `pr files`,
+    `git show <sha>:<path>`, `git grep`, `git diff` and `git log`, and judges behaviour from CI and the PR's
+    evidence; a QA verdict says so.
+  - `task` runs the contract commands through `npx --no-install nx`, installs with `npm ci`, and ends `blocked`
+    when the change needs a new dependency. Write creates folders and `git rm` removes files.
+  - The role agents the jobs follow (`qa`, `reviewer`, `security`, `fullstack-dev*`) say that in a console job the
+    job skill decides what runs; outside a job they apply as written.
+- **Design temp files (team-console#1567).** In a console job the temp folder may be reached through a link. The
+  revision file is written only when it is a plain file with one name, opened without waiting; anything else is
+  refused. A refusal of the default revision file names no option.
+- **A `design-revision` job opens no pull request (team-console#1567).** It pushes its design PR's branch; `pr create`
+  is refused.
+
 ## 0.15.0
 
 The PM's chat actions work with the current Claude CLI, and the scripts take less inside a console job

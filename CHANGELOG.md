@@ -16,6 +16,14 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   `task` and `review` name `files list` and `files get` among their commands. **Runner:** it must carry both in those
   jobs' lists and let Read open `$TMPDIR/tc-files`; until then the job is refused the command, works without the file
   and says so. A runner that does not stream files passes on at most 8 MiB per file.
+
+## 0.16.0
+
+The gate counts a verdict only as it was posted, the chat script makes its own end markers, and every pull request
+tells the owner what changes for them (team-console#1556, team-console#1567, team-console#1600). Two breaking changes
+need a look before updating: the gate needs GitHub's GraphQL API, and a project whose reworks run as console jobs
+must list its review app in `team.reviewer_logins`.
+
 - **The chat script makes the here-document's end marker (team-console#1600).** `chat unanswered`, `thread`,
   `progress`, `reply` and `act` now end every answer with `marker`: `TC_END_` and 20 letters and digits from the
   system's random source, fresh on every call. `pm-chat` ends its next `chat act` or `chat reply` here-document with
@@ -45,7 +53,7 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   or fails, no verdict counts, so nothing passes the gate and `pr merge` refuses there.** Migration: run `pr gate`
   and `pr merge` from a session that can reach GitHub's GraphQL API (a local session or a console job on the
   owner's machine); a verdict that is reported as not checkable is posted again as a new review, never edited.
-- **The job skills spell each command as the runner's list does (team-console#1567).** `orchestrate`, `review` and
+- **Breaking (console reworks): the job skills spell each command as the runner's list does (team-console#1567).** `orchestrate`, `review` and
   `task` list the commands their kind of job may run, written out as `.claude/product-team/scripts/pr …` and
   `.claude/product-team/scripts/backlog …`, one plain command per call, long text on standard input under a marker
   made up for that command, and name the commands the job leaves alone. A test compares each skill with its list.

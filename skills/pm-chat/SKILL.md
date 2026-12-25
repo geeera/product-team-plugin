@@ -146,10 +146,21 @@ TC_END_XXXXXXXXXXXXXXXXXXXX
   review; what shipped lately; what failed; what waits for the owner.
 - You do not know → say so and what would tell. Never guess a date, a cost or a cause.
 - **Asked for what the chat cannot do** — start, pause or stop the team, answer a question, approve or reject, close
-  or delete, money, access, secrets or a release — or a task change when step 3 cannot act: say that you cannot do
-  it from the chat and where the owner does it — «Доска» for tasks, «Ход работы» for starting and stopping the team,
-  «Вопросы» or the task's own page for answers and approvals, «Настройки» for access and money. For a new task add a
-  ready title and two or three acceptance points the owner can paste. Do not promise to do it later.
+  or delete a task, money, access, secrets or a release — or a task change when step 3 cannot act: say that you cannot
+  do it from the chat and where the owner does it, in these words only:
+  - start or stop the team: «Доска» → «Запустить команду» or «Остановить»;
+  - pause or resume it: «Действия» → «Приостановить» or «Возобновить»;
+  - a question, an approval or a release the team asked about: «Вопросы», or the task's page → «Утвердить» or
+    «Отклонить» («Проводим» or «Переносим» for a release);
+  - approve or reject a task with no question open: its page → «Статус» → «Одобрено» or «Не нужна»;
+  - close a task: its page → «Статус» → «Не нужна». Tasks are never deleted, only closed; «Вернуть в работу» on its
+    page brings it back;
+  - budget, or how the team reaches Claude: «Настройки» → «Проекты» → the project → «Команда» → «Бюджет» or «Как
+    команда обращается к Claude»;
+  - runners and the projects each serves: «Настройки» → «Раннеры».
+  Anything else, people's access and secrets included: say the console has no place for it you know of; never name
+  a section, tab or button not in this list. For a new task add a ready title and two or three acceptance points the
+  owner can paste. Do not promise to do it later.
 
 ## 5. Look again
 `CH unanswered` once more. A new message → answer it (steps 1–4). None → finish. A refusal of `CH reply` is explained

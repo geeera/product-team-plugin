@@ -779,6 +779,34 @@ class SkillTest(unittest.TestCase):
         text = skill_text()
         self.assertNotIn("Grep", text)  # the turn has Read only
 
+    # Every place the PM may send the owner to, as the console words it (team-console#1600, read at
+    # d1cd7fd3: libs/console/shared/i18n/src/lib/locales/ru.json). A new name here is checked there first.
+    CONSOLE_PLACES = {
+        "Доска": "space.board, ru.json:58", "Вопросы": "space.questions, ru.json:56",
+        "Запустить команду": "orchestration.start, ru.json:3538", "Остановить": "orchestration.stop, ru.json:3539",
+        "Действия": "commands.open, ru.json:1728", "Приостановить": "commands.pause.btn, ru.json:1786",
+        "Возобновить": "commands.resume.btn, ru.json:1792",
+        "Утвердить": "answer.command.approve, ru.json:504", "Отклонить": "answer.command.reject, ru.json:505",
+        "Проводим": "answer.command.go, ru.json:506", "Переносим": "answer.command.no-go, ru.json:507",
+        "Статус": "item.status, ru.json:931", "Одобрено": "board.status.approved, ru.json:660",
+        "Не нужна": "board.status.closed, ru.json:666", "Вернуть в работу": "item.reopen, ru.json:981",
+        "Настройки": "shell.settings, ru.json:30", "Проекты": "settings.projects.title, ru.json:1563",
+        "Команда": "teamConfig.entry.row, ru.json:3858", "Бюджет": "teamConfig.section.limits, ru.json:3865",
+        "Как команда обращается к Claude": "teamConfig.section.access, ru.json:3863",
+        "Раннеры": "runners.entry.row, ru.json:2700",
+    }
+
+    def test_the_skill_sends_the_owner_only_to_places_the_console_shows(self):
+        text = skill_text()
+        part = text[text.index("**Asked for what the chat cannot do**"):text.index("## 5. Look again")]
+        named = set(re.findall(r"«([^»]+)»", " ".join(part.split())))
+        self.assertTrue(named)
+        self.assertEqual(set(), named - set(self.CONSOLE_PLACES))
+        joined = " ".join(text.split())
+        self.assertNotIn("Ход работы", joined)  # no such section (QA on #103)
+        self.assertIn("Tasks are never deleted, only closed", joined)
+        self.assertIn("never name a section, tab or button not in this list", joined)
+
     def test_the_skill_cannot_be_started_by_a_model(self):
         head = (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8").split("\n---", 1)[0]
         self.assertIn("disable-model-invocation: true", head)

@@ -17,6 +17,7 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     evidence; a QA verdict says so.
   - `task` runs the contract commands through `npx --no-install nx`, installs with `npm ci`, and ends `blocked`
     when the change needs a new dependency. Write creates folders and `git rm` removes files.
+    A rework reads its blockers with `pr reviews`.
   - The role agents the jobs follow (`qa`, `reviewer`, `security`, `fullstack-dev*`) say that in a console job the
     job skill decides what runs; outside a job they apply as written.
 - **Design temp files (team-console#1567).** In a console job the temp folder may be reached through a link. The
@@ -24,6 +25,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   refused. A refusal of the default revision file names no option.
 - **A `design-revision` job opens no pull request (team-console#1567).** It pushes its design PR's branch; `pr create`
   is refused.
+- **Developers tell the owner what changes for them (team-console#1556).** Every PR body ends with a `## For the owner`
+  section: at most 5 short plain sentences in the owner's language, or that nothing visible changes. The console's PR
+  page will show it as the author's words; the gate and the verdicts never read it. Migration: none.
 - **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
   characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
   which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a

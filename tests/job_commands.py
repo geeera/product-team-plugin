@@ -48,7 +48,7 @@ TASK = {
     "npm ci": False,
     "npx --no-install nx": True,
     **{f"git {name}": True for name in ("checkout", "merge", "add", "rm", "mv")},
-    **entries(PR, any_arguments=("commit", "push", "create", "link-pr", "view", "checks")),
+    **entries(PR, any_arguments=("commit", "push", "create", "link-pr", "view", "checks", "reviews")),
     **entries(B, exact=("job", "next"), any_arguments=("show", "move", "comment")),
 }
 
@@ -120,7 +120,8 @@ def commands(text: str, fenced_only: bool = False) -> Iterator[str]:
     aliases = dict(ALIAS.findall(text))
     for block in FENCE.findall(text):
         marker = None
-        for line in block.splitlines():
+        lines = block.splitlines()
+        for at, line in enumerate(lines):
             if marker is not None:
                 marker = None if line.strip() == marker else marker
                 continue
@@ -128,7 +129,8 @@ def commands(text: str, fenced_only: bool = False) -> Iterator[str]:
             command = _expand(HEREDOC.sub("", line.rstrip()), aliases)
             if command:
                 yield command
-            if opening:
+            # An opening without its closing line is one entry of a command list: the next line is a command again.
+            if opening and any(later.strip() == opening.group(1) for later in lines[at + 1:]):
                 marker = opening.group(1)
     if fenced_only:
         return

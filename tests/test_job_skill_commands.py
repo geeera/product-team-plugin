@@ -138,6 +138,20 @@ class ExtractionTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNone(jc.allowed_as(command, allowed))
 
+    def test_a_list_goes_on_after_a_here_document_template(self):
+        # The list shows only the opening; every command under it is still read, in each skill's own fence too.
+        text = ("`B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`.\n\n"
+                "```\nB comment N --body-file - <<'NOTE_XXXXXXXX'\nB jobs\nB show N | head\n```\n")
+        text = jc.vendoring.rewrite(text, ".claude/skills/x/SKILL.md")
+        self.assertEqual(list(jc.commands(text)),
+                         [f"{jc.B} comment N --body-file -", f"{jc.B} jobs", f"{jc.B} show N | head"])
+        for kind in jc.KINDS:
+            with self.subTest(kind=kind):
+                fence = jc.FENCE.findall(jc.vendored(kind))[0]
+                listed = [line for line in fence.splitlines() if line.strip()]
+                self.assertGreater(len(listed), 10)
+                self.assertEqual(len(list(jc.commands(jc.vendored(kind), fenced_only=True))), len(listed))
+
     def test_placeholders_are_not_shell(self):
         self.assertEqual(jc.allowed_as(f"{jc.PR} view <pr>", jc.REVIEW), f"{jc.PR} view")
         self.assertEqual(jc.allowed_as("git log origin/<base>..<head_sha>", jc.GIT_READS), "git log")

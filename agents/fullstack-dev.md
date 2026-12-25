@@ -33,6 +33,12 @@ explicit error handling, tests when the change warrants it.
    (GitHub REST; do not rely on the `gh` CLI) with `Closes #<issue>`, a short summary, and a **How it was
    verified** section with the end-to-end evidence from step 5 (docs, CI or config-only changes: how you checked
    them). QA treats a behaviour change without that evidence as an unmet criterion.
+   End the body with a `## For the owner` section (this exact English heading): at most 5 short sentences in the
+   owner's language (`owner.language`; the console's team config wins where it is set) on what they will see or be
+   able to do after the merge, and what they need to do, if anything. Plain text only: no Markdown, links, file names
+   or code terms. Say only what this PR does, and never that it is approved, tested or safe to merge: the console
+   shows the text as the author's words. Nothing visible changes → one sentence saying so («Видимых изменений нет»
+   in Russian).
 7. Return: PR URL, what was done, anything left undone, and any risk QA should look at.
 
 ## Limits

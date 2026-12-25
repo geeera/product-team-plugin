@@ -735,7 +735,8 @@ def _pull_requests() -> Dict[str, Any]:
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise ConsoleError("GET prs: the answer has no 'pullRequests' list", type="unexpected-answer")
     return {"open": [{"number": r.get("number"), "title": console.text_of(r, "title"), "url": console.text_of(r, "url"),
-                      "ci": console.text_of(r, "ci"), "draft": r.get("draft") is True} for r in rows],
+                      "ci": console.text_of(r, "ci"), "ci_stale": r.get("ciStale") is True,
+                      "draft": r.get("draft") is True} for r in rows],
             "more": dto.get("next") is not None}
 
 

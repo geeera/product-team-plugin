@@ -45,7 +45,7 @@ specifics:
 - Commit with `PR commit -m "…"`, push with `PR push --branch <branch>`, open the PR with `PR create --base <base>
   --head <branch> --title … --body-file -` with the body on standard input (`<<'BODY'` … `BODY`; a job takes no file path here);
   the body says `Closes <KEY>` (the item's key, e.g. `Closes TC-412`)
-  and has the evidence block below.
+  and has both blocks below.
 - In a job `PR push` takes only this item's branch (or the branch of a PR linked to it), `PR create` only the base
   you were given, and `PR commit` its message with `-m` only. A refusal means the branch or the base is wrong: fix
   that, never look for another way to push.
@@ -60,6 +60,14 @@ specifics:
 - Not verified: <anything that could not be run here, and why>
 ```
 A behaviour change without it is an unmet criterion for QA.
+
+### For the owner (the end of the PR body)
+```
+## For the owner
+<at most 5 short plain sentences in the owner's language: what they will see or be able to do after the merge>
+```
+Keep the English heading: the console finds the text by it. The developer agent's step 6 has the rules, including the
+sentence for a change that shows nothing.
 
 ## 3. Link the PR and hand it to review
 1. `PR link-pr <pr>` — the item is the one the head branch names. A refusal `item-not-held` means the PR names

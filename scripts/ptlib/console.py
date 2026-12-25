@@ -9,6 +9,7 @@ line or an exception chain. Everything the console returns is data: callers vali
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -33,6 +34,9 @@ DETAIL_LIMIT = 300
 EXIT_ERROR = 1
 EXIT_NOT_CUT_OVER = 3
 NOT_CUT_OVER = "tracker-not-cut-over"
+FINAL_5XX = ("attachments-off", "attachments-budget")  # 503s that stay the same for the rest of the day
+DOWNLOAD_DEADLINE = 600.0  # a 200 MB file at the slowest link worth waiting for
+DOWNLOAD_IDLE = 60.0  # the runner's proxy cuts a stalled file after 30 s, so this is only the backstop
 
 _TOKEN = re.compile(r"^[\x21-\x7e]+$")  # header-safe: a CR/LF or space would split or corrupt the header
 _PROJECT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
@@ -207,33 +211,36 @@ def _problem(status: int, payload: bytes, headers: Dict[str, str], token: str) -
                         kind=text("kind"), retry_after=retry, cap=text("cap"))
 
 
-def _attempt(cfg: Config, method: str, target: str, data: Optional[bytes], headers: Dict[str, str],
-             deadline: float) -> Tuple[int, Dict[str, str], bytes]:
+@contextlib.contextmanager
+def _exchange(cfg: Config, method: str, target: str, data: Optional[bytes], headers: Dict[str, str],
+              deadline: float, seconds: float, idle: float) -> Iterator[Tuple[http.client.HTTPResponse, float]]:
+    """One request sent; yields the open answer and this attempt's own deadline (at most `seconds` from now, each
+    read at most `idle`). What goes wrong while the caller reads it is mapped here as well."""
     now = time.monotonic()
     if now >= deadline:
         raise transport.Deadline()
-    attempt_deadline = min(deadline, now + ATTEMPT_DEADLINE)
-    conn = _connection(cfg, attempt_deadline - now)
+    attempt_deadline = min(deadline, now + seconds)
+    conn = _connection(cfg, min(idle, attempt_deadline - now))
     # Every read, the status line and headers included, waits at most what is left of this attempt.
-    conn.response_class = transport.deadline_response(attempt_deadline, ATTEMPT_DEADLINE)  # type: ignore[assignment]
+    conn.response_class = transport.deadline_response(attempt_deadline, idle)  # type: ignore[assignment]
     where = f"{method} {target}"
     resp = None
     try:
         conn.connect()
         if conn.sock is not None:
-            conn.sock.settimeout(transport.remaining(attempt_deadline))  # sending gets only what connect left
+            # Sending gets only what connect left.
+            conn.sock.settimeout(min(idle, transport.remaining(attempt_deadline)))
         # putrequest, not request(): no Accept-Encoding or other header the proxy would drop.
         conn.putrequest(method, target, skip_accept_encoding=True)
         for name, value in headers.items():
             conn.putheader(name, value)
         conn.endheaders(data)
         resp = conn.getresponse()
-        payload = transport.read_until(resp, attempt_deadline, ATTEMPT_DEADLINE, transport.RESPONSE_LIMIT)
-        return resp.status, {k.lower(): v for k, v in resp.getheaders()}, payload
+        yield resp, attempt_deadline
     except transport.Deadline:
         if time.monotonic() >= deadline:
             raise
-        raise transport.Retryable(ConsoleError(f"{where}: no complete answer within {ATTEMPT_DEADLINE:g} s",
+        raise transport.Retryable(ConsoleError(f"{where}: no complete answer within {seconds:g} s",
                                                type="timeout")) from None
     except transport.TooLarge as exc:
         raise ConsoleError(f"{where}: {exc}", type="answer-too-large") from None
@@ -255,6 +262,21 @@ def _attempt(cfg: Config, method: str, target: str, data: Optional[bytes], heade
         conn.close()
 
 
+def _headers_of(resp: http.client.HTTPResponse) -> Dict[str, str]:
+    return {k.lower(): v for k, v in resp.getheaders()}
+
+
+def _attempt(cfg: Config, method: str, target: str, data: Optional[bytes], headers: Dict[str, str],
+             deadline: float) -> Tuple[int, Dict[str, str], bytes]:
+    with _exchange(cfg, method, target, data, headers, deadline, ATTEMPT_DEADLINE, ATTEMPT_DEADLINE) as (resp, until):
+        payload = transport.read_until(resp, until, ATTEMPT_DEADLINE, transport.RESPONSE_LIMIT)
+        return resp.status, _headers_of(resp), payload
+
+
+def _target(cfg: Config, path: str) -> str:
+    return f"{urllib.parse.urlsplit(cfg.api_url).path.rstrip('/')}/{path.lstrip('/')}"
+
+
 def request(method: str, path: str, body: Any = None, *, etag: Optional[str] = None,
             idempotency_key: Optional[str] = None) -> Tuple[Any, Dict[str, str]]:
     """One call to `<TC_API_URL>/<path>` → (JSON or None, lower-cased headers); see `request_with_status`."""
@@ -273,7 +295,7 @@ def request_with_status(method: str, path: str, body: Any = None, *, etag: Optio
     method = method.upper()
     budget = transport.deadline_seconds(ConsoleError)
     deadline = time.monotonic() + budget
-    target = f"{urllib.parse.urlsplit(cfg.api_url).path.rstrip('/')}/{path.lstrip('/')}"
+    target = _target(cfg, path)
     headers = {"Authorization": f"Bearer {cfg.token}", "Accept": "application/json"}
     data = None
     if body is not None:
@@ -314,10 +336,58 @@ def _answer(cfg: Config, method: str, path: str, status: int, headers: Dict[str,
         except ValueError:
             raise ConsoleError(f"{method} {path}: HTTP {status} answered with something other than JSON",
                                status=status, type="not-json") from None
-    error = _problem(status, payload, headers, cfg.token)
-    if status >= 500:
-        raise transport.Retryable(error)
-    raise error
+    raise _refused(status, payload, headers, cfg.token)
+
+
+def _refused(status: int, payload: bytes, headers: Dict[str, str], token: str) -> Exception:
+    """What a non-2xx answer raises: its problem, or a Retryable one for a 5xx that may pass."""
+    error = _problem(status, payload, headers, token)
+    return transport.Retryable(error) if status >= 500 and error.type not in FINAL_5XX else error
+
+
+def download(path: str, size: int, write: Callable[[bytes], Any], restart: Callable[[], Any]) -> None:
+    """The bytes of one file, `size` of them, handed to `write` as they arrive and never held whole. Fewer or more
+    bytes than `size` is an error, so a cut-off file never passes for the file. One retry, from the first byte, after
+    a failure that may pass; `restart` runs before each try and drops what the last one wrote."""
+    cfg = config()
+    deadline = time.monotonic() + DOWNLOAD_DEADLINE
+    headers = {"Authorization": f"Bearer {cfg.token}", "Accept": "*/*"}
+
+    received = 0
+
+    def receive() -> None:
+        nonlocal received
+        with _exchange(cfg, "GET", _target(cfg, path), None, headers, deadline, DOWNLOAD_DEADLINE,
+                       DOWNLOAD_IDLE) as (resp, until):
+            if resp.status != 200:
+                payload = transport.read_until(resp, until, DOWNLOAD_IDLE, BODY_LIMIT)
+                raise _refused(resp.status, payload, _headers_of(resp), cfg.token)
+            while received <= size:
+                chunk = resp.read1(transport.CHUNK)
+                if not chunk:
+                    return
+                received += len(chunk)
+                if received <= size:
+                    write(chunk)
+
+    def attempt() -> None:
+        nonlocal received
+        restart()
+        received = 0
+        try:
+            receive()
+        except ConsoleError as exc:
+            # The proxy cuts the connection when the console stops midway: that may pass.
+            raise (transport.Retryable(exc) if exc.type == "unreachable" and received else exc) from None
+        if received > size:  # not a cut: the same answer would come again, and count against the job again
+            raise ConsoleError(f"GET {path}: more than the {size} bytes arrived", type="file-too-long")
+        if received < size:
+            raise transport.Retryable(ConsoleError(f"GET {path}: only part of the {size} bytes arrived",
+                                                   type="file-incomplete"))
+
+    transport.run(attempt, attempts=2, deadline=deadline,
+                  on_deadline=lambda: ConsoleError(f"GET {path}: the file did not arrive within "
+                                                   f"{DOWNLOAD_DEADLINE:g} s", type="timeout"))
 
 
 def _item_cursor(value: Any) -> bool:

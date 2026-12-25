@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = {"backlog", "pr", "runlog", "inbox", "vendor", "demo-page", "sprint-metrics", "slot-context", "design",
-           "chat"}
+           "chat", "files"}
 # Short aliases the skills define: `B` = backlog, `PR` = pr, `D` = demo-page, `DS` = design, `CH` = chat.
 ALIASES = {"B": "backlog", "PR": "pr", "D": "demo-page", "DS": "design", "CH": "chat"}
 SPAN = re.compile(r"`([^`]+)`")

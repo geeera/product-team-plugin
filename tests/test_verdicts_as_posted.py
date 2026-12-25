@@ -184,7 +184,8 @@ class VoidingTest(unittest.TestCase):
         self.assertEqual(result["verdicts"], {})
         self.assertEqual(result["missing"], [
             f"{role}: no verdict that can be checked as posted (the reviews' edit history could not be read: GraphQL "
-            "is unavailable in this session): try again, and if it keeps failing run the gate where GitHub's GraphQL API is reachable"
+            "is unavailable in this session): try again, and if it keeps failing run the gate where "
+            "GitHub's GraphQL API is reachable"
             for role in ("QA", "REVIEW")])
         self.assertEqual(result["unchecked_reviews"]["error"], "GraphQL is unavailable in this session")
 

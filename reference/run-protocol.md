@@ -107,8 +107,8 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
   items; the step that merges the PR or sends it back files `pr follow-ups <pr>` — only from the verdicts the gate
   counts, capped at 5 per verdict and 10 per step, no label from text but `security` on a SECURITY finding —
-  with `backlog create`). It never edits, pushes
-  or merges. The step that
+  with `backlog create`). It reads the PR's head with git
+  (`git show <sha>:<path>`), never checks it out or runs its code, and never edits, pushes or merges. The step that
   requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again and
   merges on a pass. `pr gate` follows the project's `gate_source`: `console` reads the console's gate
   (`GET …/prs/:number/gate`) and `pr merge` obeys it; `github` (the default) keeps the GitHub-era gate deciding,

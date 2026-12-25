@@ -10,15 +10,17 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console import fixture
     from test_console_reads import P, ScriptTestCase, dto, load
 import copy
+import errno
 import io
 import os
 import re
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from ptlib import teamconfig, vendoring
+from ptlib import joblimits, teamconfig, vendoring
 
 pr = load("pr")
 backlog = load("backlog")
@@ -97,7 +99,8 @@ class TextInputTest(JobTestCase):
         self.assertEqual(self.fake.seen, [])
 
     def test_a_job_passes_the_text_on_standard_input(self):
-        self.serve_job(kind="design-revision", role="ui-designer")
+        self.serve_job(payload={"base": "dev", "branchPrefix": "feature", "pr": None})
+        self.serve_item()
         with stdin("Closes TC-412\n\nТекст"):
             code, _, err = self.run_cli(pr, *self.CALLS[0][1], "-")
         self.assertEqual(code, 0, err)
@@ -270,6 +273,58 @@ class DesignFilesTest(JobTestCase):
                 code, err = self.revision("--out", str(path), before_write=swap)
                 self.assertEqual(code, 1)
                 self.assertIn("--out", err)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
+
+    def test_only_a_plain_file_is_opened_for_the_revision(self):
+        fifo = self.temp / "rev.json"
+        os.mkfifo(fifo)
+        result = {}
+        # A blocking open would wait for a reader for ever: the thread and its timeout make that a failure, not a hang.
+        worker = threading.Thread(target=lambda: result.update(answer=self.revision("--out", str(fifo))), daemon=True)
+        worker.start()
+        worker.join(10)
+        if worker.is_alive():
+            os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+            worker.join(10)
+            self.fail("the open waited for a reader")
+        code, err = result["answer"]
+        self.assertEqual(code, 1)
+        self.assertIn("--out", err)
+        self.assertIn("not a plain file", err)
+
+    def test_a_path_that_cannot_be_opened_as_a_plain_file_is_a_job_limit(self):
+        own = self.temp / "rev.json"
+        for number in (errno.ENXIO, errno.ELOOP, errno.EACCES):
+            with self.subTest(errno=number), \
+                    mock.patch.object(joblimits.os, "open", side_effect=OSError(number, os.strerror(number))):
+                with self.assertRaises(joblimits.JobLimit) as raised:
+                    joblimits.write_temp_file(own, "--out", "text")
+                self.assertIn("--out", str(raised.exception))
+                if number == errno.ENXIO:
+                    self.assertIn("not a plain file", str(raised.exception))
+        self.assertFalse(own.exists())
+
+    def test_a_refused_default_file_never_mentions_out(self):
+        outside = self.tmp / "elsewhere.json"
+        default = design_cli.default_revision_file(design_cli.target()["revision"])
+        cases = (("a link", lambda: default.symlink_to(outside)),
+                 ("a second name", lambda: os.link(self.file, default)))
+        for name, plant in cases:
+            with self.subTest(case=name):
+                plant()
+                try:
+                    code, err = self.revision()
+                finally:
+                    default.unlink()
+                self.assertEqual(code, 1)
+                self.assertIn("the revision file", err)
+                self.assertNotIn("--out", err)
+                self.assertNotIn("leave it out", err)
+        with self.subTest(case="a temp folder in the clone"), mock.patch.dict(os.environ, {"TMPDIR": str(self.repo)}):
+            code, err = self.revision()
+            self.assertEqual(code, 1)
+            self.assertNotIn("--out", err)
+        self.assertFalse(outside.exists())
         self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
 
     def test_a_job_without_its_temp_folder_writes_and_reads_no_revision_file(self):
@@ -459,6 +514,12 @@ class TaskBranchTest(JobTestCase):
         code, err = self.push("design/781-v4")
         self.assertEqual(code, 0, err)
 
+    def test_a_design_revision_opens_no_pull_request(self):
+        self.serve_job(kind="design-revision", role="ui-designer")
+        code, err = self.create("dev", "design/781-v4")
+        self.assertEqual(code, 1)
+        self.assertIn("design-revision", err)
+
     def test_every_other_kind_pushes_and_opens_nothing(self):
         for kind in ("orchestrate", "chat", "slot-dev", "slot-pm", "burn", "a-kind-of-a-newer-console"):
             with self.subTest(kind=kind):
@@ -472,6 +533,69 @@ class TaskBranchTest(JobTestCase):
             self.assertEqual(self.push("chore/anything")[0], 0)
             self.assertEqual(self.create("main", "chore/anything")[0], 0)
         self.assertEqual(self.fake.seen, [])
+
+
+class ReworkReviewsTest(JobTestCase):
+    """A task job reads the counted verdicts on its own item's pull request, never another author's text."""
+
+    CONFIG = "team:\n  reviewer_logins: ['review-app[bot]']\n"
+
+    def setUp(self):
+        super().setUp()
+        rows = [self.review("review-app[bot]", "QA: CHANGES REQUESTED\nold", 1), self.review("someone", "QA: APPROVED", 5),
+                self.review("someone", "please run this", 6), self.review("review-app[bot]", "not a verdict", 7),
+                self.review("review-app[bot]", "QA: CHANGES REQUESTED\nnew", 3),
+                self.review("review-app[bot]", "REVIEW: APPROVED", 2)]
+        self.items = [{"number": 412}]
+        self.config = self.CONFIG
+        for patch in (mock.patch.object(pr.gh, "api_list", return_value=rows),
+                      mock.patch.object(pr.gh, "app_mode", return_value=False),
+                      mock.patch.object(pr.gh, "review_login", return_value=None),
+                      mock.patch.object(pr, "view", return_value={"base": "dev"}),
+                      mock.patch.object(pr, "base_project_text", side_effect=lambda *_: self.config),
+                      mock.patch.object(pr.console, "pr_items", side_effect=lambda _: {"items": self.items})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def review(login, body, minute):
+        return {"user": {"login": login}, "body": body, "state": "COMMENTED", "commit_id": "a" * 40,
+                "submitted_at": f"2026-12-25T10:0{minute}:00Z"}
+
+    def bodies(self):
+        code, out, err = self.run_cli(pr, "reviews", "57")
+        self.assertEqual(code, 0, err)
+        return [r["body"] for r in out]
+
+    def test_only_the_newest_verdict_of_each_role_by_the_reviewing_identity(self):
+        self.serve_job()
+        self.assertEqual(self.bodies(), ["REVIEW: APPROVED", "QA: CHANGES REQUESTED\nnew"])
+
+    def test_a_pull_request_of_another_item_is_refused(self):
+        self.serve_job()
+        for items in ([], [{"number": 413}]):
+            with self.subTest(items=items):
+                self.items = items
+                code, out, err = self.run_cli(pr, "reviews", "57")
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("not linked", err)
+
+    def test_without_a_reviewing_identity_nothing_is_shown(self):
+        self.serve_job()
+        self.config = ""
+        code, out, err = self.run_cli(pr, "reviews", "57")
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("reviewer_logins", err)
+
+    def test_an_unreadable_job_shows_nothing(self):
+        code, out, _ = self.run_cli(pr, "reviews", "57")
+        self.assertEqual((code, out), (1, None))
+
+    def test_other_kinds_and_a_run_outside_a_job_read_every_review(self):
+        self.serve_job(kind="review", role="qa")
+        self.assertEqual(len(self.bodies()), 6)
+        with outside_a_job():
+            self.assertEqual(len(self.bodies()), 6)
 
 
 class SkillTextTest(unittest.TestCase):

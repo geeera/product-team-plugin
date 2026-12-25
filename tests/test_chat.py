@@ -5,11 +5,13 @@ try:  # first: no test may read real credentials or run `gh auth token` (tests/_
     from .test_console import ANY, as_job, fixture, fixture_identity, fixture_path, problem, stand_in
     from .test_console_orchestration import job_dto
     from .test_console_reads import P, ROOT, ScriptTestCase, dto, load, page, sprint, sprints
+    from . import job_commands as jc
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
     from test_console import ANY, as_job, fixture, fixture_identity, fixture_path, problem, stand_in
     from test_console_orchestration import job_dto
     from test_console_reads import P, ROOT, ScriptTestCase, dto, load, page, sprint, sprints
+    import job_commands as jc
 import io
 import json
 import os
@@ -677,36 +679,18 @@ class ProgressTest(ChatTestCase):
         self.assertEqual((code, out), (1, None))
 
 
-# The runner's allow-list for a `chat` job (team-console apps/runner/src/claude/prompts.ts `CHAT_COMMANDS`): the command
-# and whether it takes further arguments. `chat act --body-file -` is this plugin's addition, which the runner's list
-# must carry before a runner can use it (an older runner refuses it, and the skill falls back to today's answer).
-RUNNER_CHAT_COMMANDS = {"chat unanswered": False, "chat thread": True, "chat progress": False,
-                        "chat reply --body-file -": False, "backlog show": True, "backlog list": True}
-SKILL_CHAT_COMMANDS = dict(RUNNER_CHAT_COMMANDS, **{"chat act --body-file -": False})
-FENCE = re.compile(r"^ *```\n(.*?)^ *```", re.S | re.M)
-HEREDOC = re.compile(r" <<'[A-Za-z0-9_]+'$")
-
-
 def skill_text():
     return (ROOT / "skills" / "pm-chat" / "SKILL.md").read_text(encoding="utf-8")
 
 
 def fenced_commands(text):
-    """Every command line in the skill's fences, `CH`/`B` spelled out and a heredoc's opening cut off."""
-    names = {"CH": "chat", "B": "backlog"}
-    for block in FENCE.findall(text):
-        for line in block.splitlines():
-            head, _, rest = line.strip().partition(" ")
-            if head in names:
-                yield f"{names[head]} {HEREDOC.sub('', rest)}"
+    """Every command line in the skill's fences as the job runs it: `CH`/`B` written out, a heredoc's opening cut."""
+    return jc.commands(jc.vendoring.rewrite(text, ".claude/skills/pm-chat/SKILL.md"), fenced_only=True)
 
 
 def allowed_as(command):
-    """The allow-list entry `command` runs under, or None: exact, or the entry plus arguments where it takes them."""
-    for entry, any_arguments in SKILL_CHAT_COMMANDS.items():
-        if command == entry or (any_arguments and command.startswith(entry + " ")):
-            return entry
-    return None
+    """The entry of the runner's `chat` list, or `chat act`, that `command` runs under, or None."""
+    return jc.allowed_as(command, jc.CHAT_SKILL)
 
 
 class SkillTest(unittest.TestCase):
@@ -722,11 +706,12 @@ class SkillTest(unittest.TestCase):
         self.assertTrue(commands)
         refused = [c for c in commands if allowed_as(c) is None]
         self.assertEqual(refused, [])
-        self.assertEqual({allowed_as(c) for c in commands}, set(SKILL_CHAT_COMMANDS))
+        self.assertEqual({allowed_as(c) for c in commands}, set(jc.CHAT_SKILL))
 
     def test_the_allow_list_check_refuses_what_the_runner_would(self):
-        for command in ("chat reply --body-file /etc/hosts", "chat act --body-file - --dry-run", "chat act",
-                        "chat progress --all", "backlog create", "backlog move 3 done", "pr merge 3"):
+        for command in (f"{jc.CH} reply --body-file /etc/hosts", f"{jc.CH} act --body-file - --dry-run",
+                        f"{jc.CH} act", f"{jc.CH} progress --all", f"{jc.B} create", f"{jc.B} move 3 done",
+                        f"{jc.PR} merge 3", "chat unanswered", f"{jc.CH} thread; {jc.CH} progress"):
             with self.subTest(command=command):
                 self.assertIsNone(allowed_as(command))
 

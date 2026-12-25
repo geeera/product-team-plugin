@@ -228,7 +228,7 @@ def verdict(body: str) -> Optional[tuple]:
     return (m.group(1).upper(), m.group(2).upper()) if m else None
 
 
-def _counted_reviews(reviews: List[dict], reviewers: Iterable[str] = ()) -> Dict[str, dict]:
+def counted_reviews(reviews: List[dict], reviewers: Iterable[str] = ()) -> Dict[str, dict]:
     """The review each role's verdict is read from: the newest submitted one of an allowed author per role."""
     allowed = {r.lower() for r in reviewers}
     found: Dict[str, dict] = {}
@@ -250,7 +250,7 @@ def latest_verdicts(reviews: List[dict], head_sha: str, reviewers: Iterable[str]
     separate reviewing account — verdicts from anyone else are ignored, so a developer cannot approve itself.
     """
     return {role: {"verdict": r["verdict"], "current": r.get("commit_id") == head_sha, "at": r.get("submitted_at")}
-            for role, r in _counted_reviews(reviews, reviewers).items()}
+            for role, r in counted_reviews(reviews, reviewers).items()}
 
 
 FOLLOW_UPS_HEADING = "follow-ups to file:"
@@ -269,7 +269,7 @@ def follow_ups(reviews: List[dict], head_sha: str, reviewers: Iterable[str], req
     only from a SECURITY verdict's finding, `release-blocker` never (the owner or triage sets it)."""
     entries: List[dict] = []
     dropped = 0
-    counted = _counted_reviews(reviews, reviewers)
+    counted = counted_reviews(reviews, reviewers)
     for role in [r for r in ROLES if r in set(required)]:
         r = counted.get(role)
         if not r or r.get("commit_id") != head_sha:

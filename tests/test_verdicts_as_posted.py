@@ -98,8 +98,8 @@ class ScreenReviewsTest(unittest.TestCase):
     def test_a_review_without_a_record_or_with_another_author_is_untrusted(self):
         rows = [row(1, "QA: APPROVED"), row(2, "REVIEW: APPROVED")]
         self.assertEqual([u["id"] for u in screen(rows, drop={1})["untrusted"]], [1])
-        forged = dict(review_node(rows[1]), author={"__typename": "User", "login": "someone"})
-        got = provenance.screen_reviews(rows, history(rows, drop={2}, extra=[forged]), [BOT])["untrusted"]
+        mismatched = dict(review_node(rows[1]), author={"__typename": "User", "login": "someone"})
+        got = provenance.screen_reviews(rows, history(rows, drop={2}, extra=[mismatched]), [BOT])["untrusted"]
         self.assertEqual([u["id"] for u in got], [2])
         self.assertIn("two authors", got[0]["reason"])
         no_id = dict(rows[0], id=None, html_url=None)

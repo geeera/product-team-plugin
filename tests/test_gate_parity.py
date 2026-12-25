@@ -10,9 +10,11 @@ console's side and re-vendored with a lock bump.
 try:  # first: no test may read real credentials or run `gh auth token` (tests/_isolation.py)
     from . import _isolation  # noqa: F401
     from .test_console_reads import load
+    from .test_pr import reviews_as_posted
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
     from test_console_reads import load
+    from test_pr import reviews_as_posted
 import contextlib
 import io
 import json
@@ -141,9 +143,12 @@ class ReviewParityTest(unittest.TestCase):
 class PrGateParityTest(unittest.TestCase):
     """`pr gate` inside a console job, GitHub and the console stubbed exactly as the generator stubs them, against
     `pr-gate.json`: the keys the console's GateDto shares must hold the recorded values. The console gate itself is
-    the shadow here (`gate_source: github`), answering what the fixture recorded, so every case must also agree."""
+    the shadow here (`gate_source: github`), answering what the fixture recorded, so every case must also agree.
 
-    def run_case(self, case, shadow):
+    The fixture's reviews carry no ids and no edit history (they were recorded before the gate read one): here each
+    gets the id REST always gives it and GraphQL reports every review unedited, which must change nothing."""
+
+    def run_case(self, case, shadow, history=None):
         given = case["input"]
         view = {"revision": given["revision"], "gates": given["gates"]}
         info = {"number": given["number"], "base": given["base"], "head": "feature/tc-412-x",
@@ -166,6 +171,7 @@ class PrGateParityTest(unittest.TestCase):
                 mock.patch.object(teamconfig, "load", return_value=view), \
                 mock.patch.object(teamconfig, "drift", return_value=[]), \
                 mock.patch.object(teamconfig, "summary", return_value={}), \
+                reviews_as_posted(**(history or {})), \
                 contextlib.redirect_stderr(stderr):
             result = pr.gate("geeera/fixture-product", given["number"])
         return result, notice, stderr.getvalue()
@@ -193,6 +199,26 @@ class PrGateParityTest(unittest.TestCase):
                     else:
                         self.assertEqual(result["gate_shadow"], "unavailable(tracker-not-cut-over)")
                         notice.assert_not_called()
+
+    def test_no_scenario_passes_when_its_reviews_cannot_be_checked_as_posted(self):
+        """The same scenarios, GraphQL failing, or every review edited after it was posted: no verdict counts."""
+        shadow = {"side_effect": console.ConsoleError("d", status=409, type=console.NOT_CUT_OVER)}
+        histories = {"graphql unavailable": {"unavailable": pr.gh.GraphqlUnavailable("GraphQL is unavailable")},
+                     "every review edited": None}
+        for case in PR_GATE["cases"]:
+            expected, given = case["output"], case["input"]
+            if "head_sha" not in expected or not given["reviews"]:
+                continue  # refused to judge, or nothing to check: the recorded outcome holds as it is
+            histories["every review edited"] = {"edited": [r["body"] for r in given["reviews"]]}
+            for name, history in histories.items():
+                with self.subTest(scenario=case["name"], history=name):
+                    result, _, _ = self.run_case(case, shadow, history)
+                    self.assertFalse(result["passed"])
+                    self.assertEqual(result["required"], expected["required"])
+                    self.assertEqual(result["verdicts"], {})
+                    for role in expected["required"]:
+                        self.assertTrue(any(m.startswith(f"{role}: no verdict that can be checked as posted")
+                                            for m in result["missing"]), result["missing"])
 
 
 if __name__ == "__main__":

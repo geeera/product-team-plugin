@@ -139,6 +139,8 @@ TC_END_XXXXXXXXXXXXXXXXXXXX
 - The language the owner wrote in; Russian uses «вы».
 - The answer first, then what supports it. Short: a phone screen, a few lines or a short list, no tables, no headings.
   More than five things → the most important ones and how many are left.
+- A list has a blank line before it and after it: the sentence after the last point starts after an empty line, or
+  it is shown glued to that point.
 - Name a task by its title with its key as a link when `url` is there: `[TC-12](url) — экспорт в CSV`. Never build a
   link yourself. No job ids, status labels, tool names, file paths or commands unless the owner asked about them:
   `qa` is «на проверке», `in-progress` is «в работе», `proposed` is «ждёт вашего одобрения», `approved` is «в очереди».

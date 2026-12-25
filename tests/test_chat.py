@@ -183,6 +183,80 @@ class ReplyTest(ChatTestCase):
         self.assertIn("TC_JOB_ID", err)
 
 
+LINKED = ("- [#1380](https://console.example/p/tc/t/1380) — экспорт в CSV\n"
+          "- [#1381](https://console.example/p/tc/t/1381) — импорт задач")
+
+
+class ListSeparationTest(ChatTestCase):
+    """A sentence right after a list showed glued to its last point (the owner's real reply): the script puts the
+    blank line Markdown needs there, and nowhere else."""
+
+    def test_the_owners_three_shapes_get_a_blank_line_after_the_list(self):
+        for before, after in (("Из задач, которые делаете вы:", "И ещё 11, полный список в разделе «Доска»."),
+                              ("Из задач, которые делаете вы:", "Статус CI по ним неизвестен."),
+                              ("На проверке:", "И ещё 11, полный список в разделе «Доска».")):
+            with self.subTest(after=after):
+                self.assertEqual(chatlib.separate_lists(f"{before}\n{LINKED}\n{after}"),
+                                 f"{before}\n{LINKED}\n\n{after}")
+
+    def test_every_marker_of_a_list_item_counts(self):
+        for item in ("- a", "* a", "+ a", "1. a", "1) a", "12. a"):
+            with self.subTest(item=item):
+                self.assertEqual(chatlib.separate_lists(f"{item}\nNext."), f"{item}\n\nNext.")
+
+    def test_nested_lists_and_continuations_are_kept_and_the_line_after_them_separated(self):
+        text = "- a\n  - b\n    more of b\n  continuation of a\nNext."
+        self.assertEqual(chatlib.separate_lists(text), text.replace("\nNext.", "\n\nNext."))
+
+    def test_fenced_text_quotes_tables_and_separated_lists_are_left_alone(self):
+        for text in ("```\n- a\nText\n```", "~~~\n- a\nText\n~~~", "- a\n> quoted", "- a\n| a | b |",
+                     "- a\n# heading", "- a\n\nText", "Text\n- a\n- b", "Text\n1. one\n2. two",
+                     "Text\n2026. Итоги года", "Plain text.\nMore text."):
+            with self.subTest(text=text):
+                self.assertEqual(chatlib.separate_lists(text), text)
+
+    def test_a_fence_inside_a_list_item_is_fenced_text(self):
+        text = "- a\n  ```\n  b\n  Text\n  ```\nNext."
+        self.assertEqual(chatlib.separate_lists(text), text.replace("\nNext.", "\n\nNext."))
+
+    def test_an_ordered_list_that_cannot_start_after_a_paragraph_gets_a_blank_line_before_it(self):
+        self.assertEqual(chatlib.separate_lists("Осталось:\n3. третье\n4. четвёртое"),
+                         "Осталось:\n\n3. третье\n4. четвёртое")
+
+    def test_it_is_its_own_fixed_point(self):
+        for text in (f"Из задач:\n{LINKED}\nСтатус CI по ним неизвестен.", "Осталось:\n3. a\n4. b\nДальше.",
+                     "- a\n  - b\nNext.\n- c\nEnd."):
+            with self.subTest(text=text):
+                once = chatlib.separate_lists(text)
+                self.assertEqual(chatlib.separate_lists(once), once)
+
+    def test_the_reply_is_sent_separated_and_keyed_by_the_text_sent(self):
+        fx = fixture("chat.reply-created")
+        self.fake.on("POST", f"{P}/chat/replies", (201, fx["response"]["body"], {}))
+        code, _, err = self.reply(f"Из задач, которые делаете вы:\n{LINKED}\nСтатус CI по ним неизвестен.\n")
+        self.assertEqual(code, 0, err)
+        sent = self.fake.seen[-1]["body"]
+        self.assertEqual(sent["body"], f"Из задач, которые делаете вы:\n{LINKED}\n\nСтатус CI по ним неизвестен.")
+        self.assertEqual(sent["clientKey"], chatlib.client_key(JOB, sent["body"]))
+
+    def test_the_limit_is_judged_on_the_separated_text(self):
+        text = "- a\n" + "x" * (chatlib.BODY_MAX_CHARS - 4)
+        self.assertEqual(len(text), chatlib.BODY_MAX_CHARS)
+        code, _, err = self.reply(text)
+        self.assertEqual((code, self.fake.seen), (1, []))
+        self.assertIn("4001 characters", err)
+
+    def test_the_reply_of_an_action_is_separated_too(self):
+        fx = fixture("chat.action-proposed")
+        self.fake.on("POST", fixture_path(fx), (fx["response"]["status"], fx["response"]["body"], {}),
+                     who=fixture_identity(fx))
+        body = dict(fx["request"]["body"], authorisedBy=OWNER_MESSAGE, reply=f"Два пункта:\n{LINKED}\nПроверьте.")
+        body.pop("clientKey")
+        code, _, err = self.act(body)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.fake.seen[-1]["body"]["reply"], f"Два пункта:\n{LINKED}\n\nПроверьте.")
+
+
 OWNER_MESSAGE = "01J00000000000000000000MSG"
 
 

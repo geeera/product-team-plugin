@@ -123,8 +123,66 @@ def is_blank(text: str) -> bool:
                or ord(ch) in _INVISIBLE_EXTRA for ch in text)
 
 
+_LIST_ITEM = re.compile(r"\s*(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|\Z)")
+_ORDERED_ITEM = re.compile(r"([0-9]{1,9})[.)][ \t]+\S")
+_FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+# Lines Markdown never reads as a lazy continuation of a list item: a quote, a table row, a heading.
+_OWN_BLOCK = ("> ", ">", "|", "#")
+
+
+def separate_lists(text: str) -> str:
+    """`text` with a blank line after a list where a line of its own follows it directly. Markdown reads an unindented
+    line right after a list item as part of that item, so the owner saw the next sentence glued to the last bullet.
+    Also a blank line before an ordered list that does not start at 1 (two items in a row, the second numbered on),
+    which cannot begin right after a paragraph; a lone line such as «2026. Итоги» stays a sentence.
+    Fenced code, indented continuations, quotes and tables are left as they are; a text it changed is its own fixed
+    point, so a resend makes the same text (and the same client key)."""
+    out: List[str] = []
+    fence: Optional[str] = None
+    in_list = False  # the last non-blank line was a list item or its indented continuation
+    prose = False  # the last line was a line of a paragraph outside a list
+    lines = text.split("\n")
+    for index, line in enumerate(lines):
+        opened = _FENCE.match(line)
+        if fence is not None:
+            if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence) \
+                    and not line[opened.end():].strip():
+                fence = None
+            out.append(line)
+            continue
+        if opened:
+            fence = opened.group(1)
+            in_list = in_list and line[:1].isspace()
+            prose = False
+            out.append(line)
+            continue
+        if not line.strip():
+            in_list = prose = False
+            out.append(line)
+            continue
+        item = _LIST_ITEM.match(line) is not None
+        indented = line[:1].isspace()
+        if not item and not indented and in_list and not line.startswith(_OWN_BLOCK):
+            out.append("")
+            in_list = False
+        elif item and not indented and prose and not in_list:
+            ordered = _ORDERED_ITEM.match(line)
+            if ordered and int(ordered.group(1)) != 1:
+                following = _ORDERED_ITEM.match(lines[index + 1]) if index + 1 < len(lines) else None
+                if following and int(following.group(1)) == int(ordered.group(1)) + 1:
+                    out.append("")
+                else:
+                    item = False  # Markdown reads it as the paragraph's next line: so does this
+        if item:
+            in_list, prose = True, False
+        elif not in_list:
+            prose = not line.startswith(_OWN_BLOCK)
+        out.append(line)
+    return "\n".join(out)
+
+
 def _reply_text(body: Any, field: str) -> str:
-    text = body.strip() if isinstance(body, str) else ""
+    text = separate_lists(body.strip()) if isinstance(body, str) else ""
     if not text or is_blank(text):
         raise ConsoleError("the reply is empty", type="input-invalid", field=field)
     if len(text) > BODY_MAX_CHARS or len(text.encode("utf-8")) > BODY_MAX_BYTES:

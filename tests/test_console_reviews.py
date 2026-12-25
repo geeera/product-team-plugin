@@ -211,6 +211,22 @@ class ReviewSkillTextTest(unittest.TestCase):
         self.assertIn("head_repo", review_text)
         self.assertIn("head_repo", step)
 
+    def test_a_step_stops_on_a_review_history_it_cannot_read(self):
+        # team-console#1600: a console job has no GitHub credential, so GraphQL fails and no verdict can count; a review
+        # requested then would be spent in vain on every step and every run.
+        root = Path(__file__).resolve().parents[1]
+        step = " ".join((root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8").split())
+        rule = step.index("`unchecked_reviews.error` set")
+        self.assertLess(rule, step.index("each `missing` entry `<ROLE>: no verdict`"))
+        self.assertLess(rule, step.index("a `gate-shadow: mismatch(<keys>)` entry"))
+        part = step[rule:step.index("a `gate-shadow: mismatch(<keys>)` entry")]
+        for words in ("Merge nothing, request nothing for this PR", "has to be merged from a local session",
+                      "cannot read GitHub's review history", "`next: owner`",
+                      "`<ROLE>: no verdict that can be checked as posted (…)` are not `<ROLE>: no verdict`"):
+            with self.subTest(words=words):
+                self.assertIn(words, part)
+        self.assertIn("a PR whose reviews' edit history could not be read (step 2)", step)
+
     def test_run_protocol_names_the_steps_review_and_merge(self):
         root = Path(__file__).resolve().parents[1]
         text = (root / "reference" / "run-protocol.md").read_text(encoding="utf-8")

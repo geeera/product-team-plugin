@@ -94,6 +94,11 @@ first** (the `review` skill derives its target in this order):
 3. Green → `PR gate <pr>`:
    - `passed: true` → `PR merge <pr> --method squash --delete-branch` (it re-checks the gate), then
      `B label N -qa:changes-requested` when the item has it, and `B move N done`.
+   - `unchecked_reviews.error` set → the reviews' edit history could not be read, so no verdict can count from
+     this run and a review job would post one in vain. Merge nothing, request nothing for this PR, file no
+     follow-ups for it; say in the owner summary that this PR has to be merged from a local session, because the
+     run cannot read GitHub's review history, and finish with `next: owner`. Its `missing` entries `<ROLE>: no
+     verdict that can be checked as posted (…)` are not `<ROLE>: no verdict`.
    - a `gate-shadow: mismatch(<keys>)` entry in `missing` → the GitHub-era gate and the console's verdict rows
      disagree (team-console #446: while the project's `gate_source` is `github` the console's gate is a shadow,
      and a mismatch never passes). Merge nothing, request nothing for it: name the PR and the keys in the owner
@@ -186,9 +191,10 @@ Exactly one, the first that holds:
   `queued`, `claimed` or `running`): the console wakes the next step when the last of them finishes, and that
   step runs `PR gate` and merges what passed (step 2). Also when PRs wait only for CI and this step merged,
   moved or requested something: a later step looks again.
-- `next: owner` — what is left needs the owner: a review that ran on the same head and posted nothing (the loop
-  bound of step 2), a PR past its rework rounds, PRs waiting only for CI with no progress in this step, hotfixes,
-  items blocked on `needs:owner`, open questions, a setup problem above.
+- `next: owner` — what is left needs the owner: a PR whose reviews' edit history could not be read (step 2), a
+  review that ran on the same head and posted nothing (the loop bound of step 2), a PR past its rework rounds, PRs
+  waiting only for CI with no progress in this step, hotfixes, items blocked on `needs:owner`, open questions, a
+  setup problem above.
 - `next: done` — nothing to merge, dispatch or review: the run ends.
 
 When `run.steps` has reached `run.max_steps`, the console ends the run after this step whatever `next` says; say

@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **A console step stops on a review history it cannot read (team-console#1600).** When `pr gate` answers
+  `unchecked_reviews.error` (GitHub's GraphQL API could not be read, as in a console job without a GitHub
+  credential), `orchestrate` merges nothing, requests no review and files no follow-ups for that PR, says it has to
+  be merged from a local session, and ends with `next: owner`. Its `<ROLE>: no verdict that can be checked as posted`
+  entries are no longer read as a missing review, which was requested again on later steps and runs. A review that
+  is really missing while the history is readable is requested as before. Migration: none.
+
 ## 0.16.0
 
 The gate counts a verdict only as it was posted, the chat script makes its own end markers, and every pull request

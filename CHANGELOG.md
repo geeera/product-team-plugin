@@ -6,6 +6,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Clearer gate messages (team-console#1556).** A role without a countable verdict is asked to `post a new one`, also
+  when it never had one. An edit history that cannot be read says to try again first. `pr --help` says that `pr reviews`
+  outside a rework job prints reviews unchecked. Migration: none.
 - **The job skills take the here-document's end marker from a script (team-console#1567).** `backlog marker` prints
   one: `TC_END_` and 20 letters and digits from the system's random source, fresh on every call, without a request.
   `task`, `review` and `orchestrate` run it right before each command that sends text and end the here-document with

@@ -401,10 +401,11 @@ def gate(reviews: List[dict], head_sha: str, security_required: bool, reviewers:
         v = verdicts.get(role)
         if failed:
             missing.append(f"{role}: no verdict that can be checked as posted (the reviews' edit history could not "
-                           f"be read: {str(failed)[:200]}): run the gate where GitHub's GraphQL API is reachable")
+                           f"be read: {str(failed)[:200]}): try again, and if it keeps failing run the gate where "
+                           "GitHub's GraphQL API is reachable")
         elif not v and cutoff is not None:
             missing.append(f"{role}: no verdict that can be checked as posted ({_unchecked_why(unchecked)}): "
-                           "post it again")
+                           "post a new one")
         elif not v:
             missing.append(f"{role}: no verdict")
         elif v["verdict"] != "APPROVED":

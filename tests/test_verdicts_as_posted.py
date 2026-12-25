@@ -145,7 +145,7 @@ class VoidingTest(unittest.TestCase):
                                                          "at": "2026-12-25T10:03:00Z"}})
         self.assertEqual([m.split(":")[0] for m in result["missing"]], ["QA", "SECURITY"])
         self.assertIn("no verdict that can be checked as posted (review 3 by acme-review[bot]", result["missing"][0])
-        self.assertTrue(result["missing"][0].endswith("post it again"))
+        self.assertTrue(result["missing"][0].endswith("post a new one"))
         self.assertEqual([u["id"] for u in result["unchecked_reviews"]["reviews"]], [3])
 
     def test_its_own_verdict_does_not_count_and_a_later_one_does(self):
@@ -184,7 +184,8 @@ class VoidingTest(unittest.TestCase):
         self.assertEqual(result["verdicts"], {})
         self.assertEqual(result["missing"], [
             f"{role}: no verdict that can be checked as posted (the reviews' edit history could not be read: GraphQL "
-            "is unavailable in this session): run the gate where GitHub's GraphQL API is reachable"
+            "is unavailable in this session): try again, and if it keeps failing run the gate where "
+            "GitHub's GraphQL API is reachable"
             for role in ("QA", "REVIEW")])
         self.assertEqual(result["unchecked_reviews"]["error"], "GraphQL is unavailable in this session")
 

@@ -15,8 +15,9 @@
                        TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`), then the GitHub review is
                        posted; a refusal of either posts nothing anywhere
   pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
-                       verdict of each role by the project's reviewing identity, on a PR linked to the job's item;
-                       refused when no reviewing identity is configured
+                       verdict of each role by the project's reviewing identity that the gate would count, as it
+                       was posted, on a PR linked to the job's item; refused when no reviewing identity is
+                       configured or the reviews' edit history cannot be read
   pr update-branch N   merge the base into the PR branch on GitHub (no force-push); fails on conflicts
   pr files N           changed paths
   pr security-check N  does this PR need a security review? reasons from the paths (the built-in rules plus the
@@ -48,7 +49,12 @@
                        `gate_source: console` it is the gate (same keys, verdict rows instead of GitHub reviews);
                        with `github` (the default) it is a shadow — `gate-shadow: agree|mismatch(<keys>)` on stderr
                        and in `gate_shadow`, a `notice` on the job's run log, and a mismatch never passes. A console
-                       gate it cannot read passes nothing; a project still on GitHub Issues keeps the GitHub gate
+                       gate it cannot read passes nothing; a project still on GitHub Issues keeps the GitHub gate.
+                       The GitHub gate counts a verdict only as it was posted: after the REST list it reads the
+                       reviews' edit history through GraphQL (one query per 100). A counted reviewer's review edited
+                       by anyone, or without an edit record, voids every verdict up to and including it
+                       (`unchecked_reviews`); post it again. Without GraphQL (cloud sessions) or when it fails, no
+                       verdict counts: gate and merge from a session that reaches GraphQL
   pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]
                        ask the team console for one `review` job per role on PR N (`POST …/prs/N/reviews`, #612),
                        each bound to the head SHA the console holds; the orchestrator job only. A repeat while those

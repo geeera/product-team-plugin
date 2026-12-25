@@ -111,14 +111,12 @@ def unmasked(text: str, what: str) -> str:
 
 
 def body_arg(args) -> str:
-    if getattr(args, "body_file", None):
-        try:
-            return unmasked(joblimits.read_body(args.body_file, "--body-file"), "body")
-        except joblimits.JobLimit as exc:
-            sys.exit(str(exc))
-        except OSError as exc:
-            sys.exit(f"cannot read --body-file {args.body_file}: {exc.strerror}")
-    return unmasked(args.body or "", "body")
+    try:
+        return unmasked(joblimits.body_of(args.body, args.body_file) or "", "body")
+    except joblimits.JobLimit as exc:
+        sys.exit(str(exc))
+    except OSError as exc:
+        sys.exit(f"cannot read --body-file {args.body_file}: {exc.strerror}")
 
 
 # Reads: the team console's tracker. Its rows are data; each handler prints only fields it checked the type of.
@@ -406,19 +404,28 @@ def fail(exc: console.ConsoleError, number: Optional[int] = None, progress: str 
     sys.exit(console.EXIT_ERROR)
 
 
-def fail_after_first_write(exc: console.ConsoleError, result: dict, stored: str, failed: str, next_step: str) -> None:
+def fail_after_first_write(exc: console.ConsoleError, result: dict, stored: str, failed: str, next_step: str,
+                           text: Optional[str] = None) -> None:
     """Exit on a failed second write of a two-write command, saying the first one is stored.
 
     A rerun would repeat the first write (a second decision comment, say), so stdout still carries the result so
-    far with `partial` naming both writes and the one command that finishes the change; stderr says the same.
+    far with `partial` naming both writes and the one command that finishes the change; stderr says the same. In a
+    console job `partial.text` is the `text` that command takes on standard input.
     """
-    out(dict(result, partial={"stored": stored, "failed": failed, "next": next_step,
-                              "error": explain(exc, result["number"]) or str(exc)}))
+    partial = {"stored": stored, "failed": failed, "next": next_step,
+               "error": explain(exc, result["number"]) or str(exc)}
+    if text is not None and joblimits.in_job():
+        partial["text"] = text
+    out(dict(result, partial=partial))
     fail(exc, result["number"], f"the {stored} is stored, the {failed} is not: do not rerun this command; "
                                 f"finish with `{next_step}`")
 
 
 def note_command(number: int, text: str) -> str:
+    """The command that stores the note a failed second write left out; in a console job it takes the text on standard
+    input."""
+    if joblimits.in_job():
+        return f"backlog comment {number} --body-file -"
     return f"backlog comment {number} --body {shlex.quote(text)}"
 
 
@@ -596,7 +603,8 @@ def cmd_move(args) -> None:
         try:
             console.comment(args.number, note)
         except console.ConsoleError as exc:
-            fail_after_first_write(exc, result, f"status {args.status}", "reason note", note_command(args.number, note))
+            fail_after_first_write(exc, result, f"status {args.status}", "reason note",
+                                   note_command(args.number, note), note)
     out(result)
 
 
@@ -613,7 +621,7 @@ def cmd_close(args) -> None:
         try:
             console.comment(args.number, note)
         except console.ConsoleError as exc:
-            fail_after_first_write(exc, result, "close", "reason note", note_command(args.number, note))
+            fail_after_first_write(exc, result, "close", "reason note", note_command(args.number, note), note)
     out(result)
 
 
@@ -864,6 +872,10 @@ def main() -> None:
     if len(argv) >= 3 and argv[0] == "label" and "--" not in argv:
         argv = argv[:2] + ["--"] + argv[2:]
     args = p.parse_args(argv)
+    try:
+        joblimits.check_arguments(argv)
+    except joblimits.JobLimit as exc:
+        sys.exit(f"backlog {args.cmd}: {exc}")
 
     handlers = {
         "init": cmd_init, "marker": cmd_marker, "list": cmd_list, "show": cmd_show, "answers": cmd_answers, "reversals": cmd_reversals,

@@ -57,7 +57,7 @@ class CreateTest(WriteTestCase):
         self.fake.on("POST", f"{P}/items", (201, dto(9, status="proposed", sprint=5), {}))
         code, out, _ = self.run_cli(backlog, "create", "--title", "Export", "--kind", "feature", "--severity", "high",
                                     "--label", "needs-design", "--label", "tier:heavy", "--milestone", "current",
-                                    "--body", "Why.")
+                                    text="Why.")
         self.assertEqual(code, 0)
         self.assertEqual(self.sent("POST", f"{P}/items")[0]["body"], {
             "title": "Export", "body": "Why.", "kind": "feature", "status": "proposed", "labels": ["needs-design"],
@@ -144,7 +144,7 @@ class DecideTest(WriteTestCase):
         self.fake.on("PATCH", f"{P}/items/7", item(7, kind="question", status="proposed", state="closed"))
 
     def test_decide_records_a_decision_comment_and_closes_the_question(self):
-        code, out, _ = self.run_cli(backlog, "decide", "7", "--close", "--body", "We take B.\n")
+        code, out, _ = self.run_cli(backlog, "decide", "7", "--close", text="We take B.\n")
         self.assertEqual(code, 0)
         self.assertEqual(self.sent("POST", f"{P}/items/7/comments")[0]["body"], {"kind": "decision", "body": "We take B."})
         patch = self.sent("PATCH", f"{P}/items/7")[0]
@@ -154,7 +154,7 @@ class DecideTest(WriteTestCase):
 
     def test_a_failed_close_says_the_decision_is_stored_and_how_to_finish(self):
         self.fake.on("PATCH", f"{P}/items/7", problem(500, "internal"))
-        code, out, err = self.run_cli(backlog, "decide", "7", "--close", "--body", "We take B.")
+        code, out, err = self.run_cli(backlog, "decide", "7", "--close", text="We take B.")
         self.assertEqual(code, 1)
         self.assertEqual(len(self.sent("POST", f"{P}/items/7/comments")), 1)
         self.assertEqual((out["decision_id"], out["state"]), (12, "open"))
@@ -166,10 +166,10 @@ class DecideTest(WriteTestCase):
 
     def test_close_is_only_for_questions_and_a_decision_needs_text(self):
         self.fake.on("GET", f"{P}/items/7", item(7, kind="feature"))
-        code, _, err = self.run_cli(backlog, "decide", "7", "--close", "--body", "x")
+        code, _, err = self.run_cli(backlog, "decide", "7", "--close", text="x")
         self.assertEqual((code, self.sent("POST", f"{P}/items/7/comments")), (1, []))
         self.assertIn("only for questions", err)
-        code, _, err = self.run_cli(backlog, "decide", "7", "--body", " ")
+        code, _, err = self.run_cli(backlog, "decide", "7", text=" ")
         self.assertEqual(code, 1)
         self.assertIn("needs its reasoning", err)
 
@@ -177,13 +177,13 @@ class DecideTest(WriteTestCase):
         self.fake.on("GET", f"{P}/items/7/decisions", page("decisions", [
             reject(20, "2026-11-12T10:00:00.000Z", 5, "too slow"), reject(19, "2026-11-01T10:00:00.000Z", None)]))
         self.fake.on("GET", f"{P}/items/7/comments", page("comments", [decision_comment(5, "2026-11-11T10:00:00.000Z")]))
-        code, _, err = self.run_cli(backlog, "decide", "7", "--body", "Redone.")
+        code, _, err = self.run_cli(backlog, "decide", "7", text="Redone.")
         self.assertEqual((code, self.sent("POST", f"{P}/items/7/comments")), (1, []))
         self.assertIn("--handles-reversal 20", err)
         self.assertIn("too slow", err)
-        code, _, err = self.run_cli(backlog, "decide", "7", "--body", "Redone.", "--handles-reversal", "19")
+        code, _, err = self.run_cli(backlog, "decide", "7", "--handles-reversal", "19", text="Redone.")
         self.assertEqual((code, self.sent("POST", f"{P}/items/7/comments")), (1, []))
-        code, out, _ = self.run_cli(backlog, "decide", "7", "--body", "Redone.", "--handles-reversal", "20")
+        code, out, _ = self.run_cli(backlog, "decide", "7", "--handles-reversal", "20", text="Redone.")
         self.assertEqual((code, out["handles_reversal"]), (0, 20))
         self.assertEqual(self.sent("POST", f"{P}/items/7/comments")[0]["body"]["body"],
                          "**Answers the owner's /reject** (decision 20): too slow\n\nRedone.")
@@ -192,7 +192,7 @@ class DecideTest(WriteTestCase):
         self.fake.on("GET", f"{P}/items/7/decisions", page("decisions", [reject(20, "2026-11-12T10:00:00.000Z", 5)]))
         self.fake.on("GET", f"{P}/items/7/comments", page("comments", [
             decision_comment(5, "2026-11-11T10:00:00.000Z"), decision_comment(8, "2026-11-13T10:00:00.000Z")]))
-        code, out, _ = self.run_cli(backlog, "decide", "7", "--body", "Another.")
+        code, out, _ = self.run_cli(backlog, "decide", "7", text="Another.")
         self.assertEqual((code, out["decision_id"], out["handles_reversal"]), (0, 12, None))
 
 
@@ -221,8 +221,8 @@ class MoveTest(WriteTestCase):
         self.assertEqual((code, out["status"]), (1, "in-progress"))
         self.assertEqual({k: out["partial"][k] for k in ("stored", "failed")},
                          {"stored": "status in-progress", "failed": "reason note"})
-        self.assertEqual(out["partial"]["next"],
-                         "backlog comment 7 --body '**Status → `in-progress`**: it'\"'\"'s unblocked'")
+        self.assertEqual((out["partial"]["next"], out["partial"]["text"]),
+                         ("backlog comment 7 --body-file -", "**Status → `in-progress`**: it's unblocked"))
         self.assertIn("this job's role may not make this change", out["partial"]["error"])
         self.assertIn("the status in-progress is stored, the reason note is not: do not rerun", err)
 
@@ -266,7 +266,7 @@ class EditTest(WriteTestCase):
     def test_edit_sends_the_text_with_if_match_and_never_reapplies(self):
         self.fake.on("GET", f"{P}/items/7", item(7, status="proposed"))
         self.fake.on("PATCH", f"{P}/items/7", item(7, status="proposed"))
-        code, out, _ = self.run_cli(backlog, "edit", "7", "--title", "New", "--body", "Body.")
+        code, out, _ = self.run_cli(backlog, "edit", "7", "--title", "New", text="Body.")
         patch = self.sent("PATCH", f"{P}/items/7")[0]
         self.assertEqual((code, patch["body"], patch["headers"]["if-match"]), (0, {"title": "New", "body": "Body."}, '"1"'))
         self.fake.on("PATCH", f"{P}/items/7", problem(412, "item-version"))
@@ -279,14 +279,14 @@ class EditTest(WriteTestCase):
         self.assertIn("nothing to change", err)
 
     def test_text_holding_the_read_mask_is_refused_before_any_request(self):
-        for argv in (("edit", "7", "--body", "a TC_END_[hidden] b"), ("edit", "7", "--title", "TC_END_[hidden]"),
-                     ("create", "--title", "TC_END_[hidden]", "--kind", "bug"),
-                     ("comment", "7", "--body", "TC_END_[hidden]")):
+        for argv, text in ((("edit", "7"), "a TC_END_[hidden] b"), (("edit", "7", "--title", "TC_END_[hidden]"), None),
+                           (("create", "--title", "TC_END_[hidden]", "--kind", "bug"), None),
+                           (("comment", "7"), "TC_END_[hidden]")):
             with self.subTest(argv=argv):
                 self.fake.seen.clear()
-                code, _, err = self.run_cli(backlog, *argv)
+                code, _, err = self.run_cli(backlog, *argv, text=text)
                 self.assertEqual((code, self.fake.seen), (1, []))
-                self.assertIn("in place of hidden text", err)
+                self.assertIn("TC_END_[hidden]", err)
 
     def test_an_approved_text_and_a_secret_are_refused_with_the_reason(self):
         self.fake.on("GET", f"{P}/items/7", item(7))
@@ -297,7 +297,7 @@ class EditTest(WriteTestCase):
         self.assertIn("`backlog comment` note", err)
         self.assertIn(f"{CONSOLE}/p/tc/t/7", err)
         self.fake.on("PATCH", f"{P}/items/7", problem(422, "body-secret", field="body", kind="github-token"))
-        code, _, err = self.run_cli(backlog, "edit", "7", "--body", "ghp_notreally")
+        code, _, err = self.run_cli(backlog, "edit", "7", text="ghp_notreally")
         self.assertEqual(code, 1)
         self.assertIn("#7: the text carries a secret (github-token in body)", err)
         self.assertNotIn("ghp_", err)
@@ -347,15 +347,15 @@ class LabelMilestoneCloseTest(WriteTestCase):
         code, out, err = self.run_cli(backlog, "close", "7", "--reason", "duplicate of TC-3")
         self.assertEqual((code, out["state"], out["partial"]["stored"], out["partial"]["failed"]),
                          (1, "closed", "close", "reason note"))
-        self.assertEqual(out["partial"]["next"],
-                         "backlog comment 7 --body '**Closed as not planned**: duplicate of TC-3'")
+        self.assertEqual((out["partial"]["next"], out["partial"]["text"]),
+                         ("backlog comment 7 --body-file -", "**Closed as not planned**: duplicate of TC-3"))
         self.assertIn("the close is stored, the reason note is not", err)
 
 
 class CommentLinkTest(WriteTestCase):
     def test_comment_posts_a_note_and_refuses_the_markers(self):
         self.fake.on("POST", f"{P}/items/7/comments", (201, {"id": 5, "kind": "note", "body": "Hi"}, {}))
-        code, out, _ = self.run_cli(backlog, "comment", "7", "--body", "Hi")
+        code, out, _ = self.run_cli(backlog, "comment", "7", text="Hi")
         self.assertEqual((code, out), (0, {"issue": 7, "id": 5, "kind": "note", "url": f"{CONSOLE}/p/tc/t/7"}))
         self.assertEqual(self.sent("POST", f"{P}/items/7/comments")[0]["body"], {"kind": "note", "body": "Hi"})
         self.fake.seen.clear()
@@ -363,7 +363,7 @@ class CommentLinkTest(WriteTestCase):
                            ('<!-- pt-owner-request {"kind":"sprint","target":"next","v":1} -->\nx', "request-done"),
                            ('<!-- pt-owner-request-handled {"comment_id":5,"result":"applied","v":1} -->', "request-done"),
                            ("  ", "empty")):
-            code, _, err = self.run_cli(backlog, "comment", "7", "--body", body)
+            code, _, err = self.run_cli(backlog, "comment", "7", text=body)
             self.assertEqual((code, self.fake.seen), (1, []), body)
             self.assertIn(text, err)
 

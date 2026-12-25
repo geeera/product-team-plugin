@@ -123,11 +123,10 @@ def out(data) -> None:
 
 
 def body_arg(args) -> str:
-    if getattr(args, "body_file", None):
-        return joblimits.read_body(args.body_file, "--body-file")
-    if args.body is None:
+    body = joblimits.body_of(args.body, args.body_file)
+    if body is None:
         sys.exit("--body or --body-file is required")
-    return args.body
+    return body
 
 
 def view(repo: str, n: int) -> dict:
@@ -1084,11 +1083,16 @@ def main() -> None:
         if not sys.argv[2:]:
             sys.exit("pr commit needs git commit arguments, e.g. pr commit -m \"message\"")
         try:
+            joblimits.check_arguments(sys.argv[2:])
             joblimits.check_commit(sys.argv[2:])
             sys.exit(commit(sys.argv[2:]))
         except (gh.GhError, joblimits.JobLimit) as exc:
             sys.exit(f"not committed: {exc}")
     args = p.parse_args()
+    try:
+        joblimits.check_arguments(sys.argv[1:])
+    except joblimits.JobLimit as exc:
+        sys.exit(f"pr {args.cmd}: {exc}")
     if args.cmd == "review-context":  # needs no repository: it reads only the console's team config
         out(review_context(args.role))
         return

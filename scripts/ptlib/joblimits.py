@@ -57,6 +57,24 @@ def read_body(path: str, option: str) -> str:
     return text
 
 
+def body_of(body: Optional[str], body_file: Optional[str]) -> Optional[str]:
+    """The text of `--body` or `--body-file`, None without either; a console job gives it on standard input only."""
+    if in_job() and body is not None:
+        raise JobLimit("--body is not taken in a console job: pass the text on standard input with `--body-file -`")
+    return read_body(body_file, "--body-file") if body_file else body
+
+
+def check_arguments(args: List[str]) -> None:
+    """A title, a reason or a commit message of a console job is held to the rule of its text: no end marker."""
+    if not in_job():
+        return
+    for arg in args:
+        try:
+            markers.refuse_marker(arg, "argument")
+        except console.ConsoleError as exc:
+            raise JobLimit(f"an argument: {exc.detail}") from None
+
+
 def shown(value: Any) -> Any:
     """What a script prints from GitHub: in a console job with marker-shaped text masked, as the console's rows are."""
     return markers.mask_markers(value) if in_job() else value

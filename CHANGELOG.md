@@ -14,6 +14,12 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   `backlog` commands that read `--body-file -` refuse a text that holds a marker or that mask. Outside a job `pr` is
   unchanged. Migration: none for a project; a runner that limits these jobs to a command list must allow
   `backlog marker` for them and needs this release or later.
+- **A console job gives `pr` and `backlog` long text on standard input only (team-console#1567).** There `--body` is
+  refused and the message names `--body-file -`, the form the job skills already use. A title, a reason, a commit
+  message or any other argument follows the same end-marker rule as the text. When `backlog move` or `close` stores
+  its change but not the reason, the command it prints to finish (`partial.next`) takes the text on standard input too, and
+  `partial.text` holds that text. Outside a job
+  nothing changes. Migration: none, unless a project's own job instructions use `--body`.
 - **Agents open the files the owner attached (team-console#1555 slice 3).** New script `files` (`list N`, `get N ID...
   [--video]`): what is attached to an item and its comments, fetched one by one into `$TMPDIR/tc-files` (folder 0700,
   files 0600, named by the console's id and type, never by the owner's file name) and printed as paths to open with

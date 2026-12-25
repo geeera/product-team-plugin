@@ -82,8 +82,12 @@ class ScriptTestCase(ConsoleTestCase):
         """`GET …/team-config/resolved` answers (the vendored view by default)."""
         self.fake.on("GET", f"{P}/team-config/resolved", *(answers or [(200, resolved_view(), {})]))
 
-    def run_cli(self, module, *argv):
-        """(exit code, parsed stdout or None, stderr)."""
+    def run_cli(self, module, *argv, text=None):
+        """(exit code, parsed stdout or None, stderr); `text` is given as a job gives it, on standard input."""
+        if text is not None:
+            piped = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="utf-8")
+            with mock.patch.object(sys, "stdin", piped):
+                return self.run_cli(module, *argv, "--body-file", "-")
         stdout, stderr = io.StringIO(), io.StringIO()
         code = 0
         with mock.patch.object(sys, "argv", [module.__name__, *argv]), contextlib.redirect_stdout(stdout), \

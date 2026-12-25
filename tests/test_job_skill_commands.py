@@ -38,8 +38,8 @@ class CommandListTestCase(unittest.TestCase):
             with self.subTest(refused=span):
                 self.assertIsNone(jc.allowed_as(command, {**self.allowed, **self.reads}))
 
-    def check_aliases(self):
-        self.assertEqual(dict(jc.ALIAS.findall(self.text)), {"B": jc.B, "PR": jc.PR})
+    def check_aliases(self, **more):
+        self.assertEqual(dict(jc.ALIAS.findall(self.text)), {"B": jc.B, "PR": jc.PR, **more})
 
     def check_here_documents(self, markers):
         # A fixed marker is one copied text could end the here-document with: each is a template to fill in.
@@ -78,7 +78,7 @@ class ReviewCommandsTest(CommandListTestCase):
 
     def test_the_skill_names_exactly_the_review_list_and_git_reads(self):
         self.check_commands_are_the_list()
-        self.check_aliases()
+        self.check_aliases(F=jc.F)
         reads = {jc.allowed_as(c, self.reads) for c in self.commands} - {None}
         self.assertEqual(reads, set(jc.GIT_READS))
 
@@ -107,7 +107,7 @@ class TaskCommandsTest(CommandListTestCase):
 
     def test_the_skill_names_exactly_the_task_list(self):
         self.check_commands_are_the_list()
-        self.check_aliases()
+        self.check_aliases(F=jc.F)
 
     def test_the_refused_commands_are_named_and_never_allowed(self):
         self.check_refused_paragraph(["PR merge", "PR review", "B create", "B dispatch", "npm install", "npm run",

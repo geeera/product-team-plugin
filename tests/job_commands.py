@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from ptlib import vendoring  # noqa: E402
 
 SCRIPTS = f"{vendoring.HOME}/scripts"
-PR, B, DS, CH = (f"{SCRIPTS}/{name}" for name in ("pr", "backlog", "design", "chat"))
+PR, B, DS, CH, F = (f"{SCRIPTS}/{name}" for name in ("pr", "backlog", "design", "chat", "files"))
 
 
 def entries(script: str, exact=(), any_arguments=()) -> Dict[str, bool]:
@@ -59,11 +59,15 @@ DESIGN_REVISION = {
     **entries(PR, any_arguments=("commit", "push", "view")),
 }
 
+# This plugin's addition (team-console#1555), which the runner's `review` and `task` lists must carry before such a job
+# can open an attached file.
+FILES = entries(F, any_arguments=("list", "get"))
+
 # Each job skill: its list, and the commands it may name beside the list (the CLI's own reads).
 KINDS = {
     "orchestrate": (ORCHESTRATE, {}),
-    "review": (REVIEW, GIT_READS),
-    "task": (TASK, {}),
+    "review": ({**REVIEW, **FILES}, GIT_READS),
+    "task": ({**TASK, **FILES}, {}),
 }
 
 # A span or a fenced line that starts with one of these is a command; anything else is prose.

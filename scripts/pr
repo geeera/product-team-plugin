@@ -63,7 +63,8 @@
   pr merge N --method squash|merge [--delete-branch] [--ci-only]
                        refuses unless the gate passes (the console's with `gate_source: console`), and unless the
                        base and head are still the ones it judged. `squash` for feature/fix/hotfix PRs, `merge` for the
-                       stage cut, releases and back-merges (long-lived branches must keep shared history).
+                       stage cut, releases and back-merges (long-lived branches must keep shared history). The
+                       merge commit is `<PR title> (#N)`, cleaned, with a fixed message.
                        `--ci-only` skips the verdicts and is only for those branch operations and the
                        `chore/product-team-*` self-update PR. A console job takes `--method squash
                        [--delete-branch]` only
@@ -104,7 +105,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, joblimits, project, provenance, review, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, joblimits, mergetext, project, provenance, review, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -490,6 +491,18 @@ def retarget_refusal(repo: str, n: int, judged_base: str, judged_head_sha: str) 
         return (f"the head moved from {judged_head_sha} to {current['head_sha']} after it was judged: rerun the "
                 "gate (or --ci-only check) and the merge")
     return ""
+
+
+def merge_text(repo: str, n: int, method: str, title: str, head_sha: str) -> dict:
+    """The commit text of the merge `PUT`. A rebase takes none: it lands the PR's own commits as they are worded, so
+    one whose last commit carries a workflow directive is refused."""
+    if method != "rebase":
+        return {"commit_title": mergetext.title(title, n), "commit_message": mergetext.MESSAGE}
+    commit_info = gh.api(f"repos/{repo}/commits/{head_sha}")
+    if mergetext.has_directive((commit_info.get("commit") or {}).get("message") or ""):
+        raise ValueError(f"refusing to merge #{n}: its last commit's message carries a workflow directive, and a "
+                         "rebase lands it as it is: use --method squash")
+    return {}
 
 
 def github_gate(repo: str, n: int) -> dict:
@@ -1111,7 +1124,8 @@ def main() -> None:
             if refusal:
                 sys.exit(f"refusing to merge #{args.number}: {refusal}")
             res = gh.api(f"repos/{repo}/pulls/{args.number}/merge", "PUT",
-                         {"merge_method": args.method, "sha": judged_head_sha})
+                         {"merge_method": args.method, "sha": judged_head_sha,
+                          **merge_text(repo, args.number, args.method, info.get("title") or "", judged_head_sha)})
             deleted = False
             if args.delete_branch:
                 reason = branch_deletion_blocker(repo, args.number, info)

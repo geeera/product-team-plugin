@@ -6,6 +6,16 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Breaking (gate): the gate counts a verdict only as it was posted, and needs GitHub's GraphQL API.** After listing
+  a pull request's reviews, `pr gate` reads their edit history through GraphQL (one query per 100 reviews). A review
+  by a counted reviewer that was edited by anyone, its author too, or that GitHub has no edit record for, voids every
+  verdict submitted up to and including it, of every role and on any commit; only a verdict posted after it counts.
+  `missing` says so per role (`QA: no verdict that can be checked as posted (…): post it again`) and the additive key
+  `unchecked_reviews` lists those reviews. Reviews by logins the gate does not count are ignored. `pr follow-ups`
+  and `pr reviews` in a rework job read the same verdicts. **Where GraphQL is blocked (Claude Code cloud sessions)
+  or fails, no verdict counts, so nothing passes the gate and `pr merge` refuses there.** Migration: run `pr gate`
+  and `pr merge` from a session that can reach GitHub's GraphQL API (a local session or a console job on the
+  owner's machine); a verdict that is reported as not checkable is posted again as a new review, never edited.
 - **The job skills spell each command as the runner's list does (team-console#1567).** `orchestrate`, `review` and
   `task` list the commands their kind of job may run, written out as `.claude/product-team/scripts/pr …` and
   `.claude/product-team/scripts/backlog …`, one plain command per call, long text on standard input under a marker
@@ -33,7 +43,8 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 - **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
   characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
   which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a
-  workflow directive. Migration: none.
+  workflow directive and suggests `--method squash` (or `--method merge` for a long-lived branch); a commit message of
+  many blank lines no longer slows the directive check down. Migration: none.
 
 ## 0.15.0
 

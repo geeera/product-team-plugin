@@ -18,7 +18,9 @@ feature/<issue>-<slug> ──PR──▶ dev ──cut 2 days before demo──�
   `SECURITY: APPROVED` from `security` whenever `scripts/pr security-check` finds auth, data, payment, upload,
   secret, dependency or CI changes, a path in the project's `security_paths`, or an item the PR names is labelled
   `security` (or cannot be read: it fails closed).
-  Every verdict must be on the current head commit. The orchestrator merges (squash) and moves the issue
+  Every verdict must be on the current head commit, and the gate counts a verdict only as it was posted: it reads
+  each review's edit history through GitHub's GraphQL API (see [Review gate](#review-gate-proportional-reviews)).
+  The orchestrator merges (squash) and moves the issue
   `status:qa` → `status:done`; the developer who wrote it never does. Branch operations (stage cut, release,
   back-merges) and the self-update PR merge with `--ci-only`.
 - `stage` is cut from `dev` two days before the sprint milestone's due date (the demo). After the cut only
@@ -105,6 +107,16 @@ review:
   `pr gate` only reports it under `policy`; it never passes or fails a PR because of it.
 - `pr gate` explains itself: `why` says for each of QA, REVIEW and SECURITY whether it is required and why;
   `policy` shows the rule in force. Start only the reviewers the gate requires.
+- **A verdict counts only as it was posted.** After listing the reviews (REST) the gate reads their edit history
+  through GitHub's GraphQL API, one query per 100 reviews. A submitted review by a counted reviewer that was edited
+  by anyone (its author too), or that GitHub has no edit record for, voids every verdict submitted up to and
+  including it, of every role and on any commit, even when its text has no verdict line any more: only a verdict
+  posted after it counts, so the reviewer posts it again (a new review, never an edit). A verdict of the same second
+  is not after it. Reviews by logins the gate does not count are ignored, edited or not. `unchecked_reviews` lists
+  the reviews that are not as posted. **The gate needs GraphQL**: where it is blocked (Claude Code cloud sessions)
+  or fails, no verdict can be checked, every required role is missing, and nothing passes — run `pr gate` and
+  `pr merge` from a session that reaches GraphQL. `pr follow-ups` and `pr reviews` in a rework job read the same
+  verdicts the gate counts.
 
 **Review triage.** Only three things block a merge: a **real bug** (the change does something wrong for a user
 or for data), a **real vulnerability**, or an **acceptance criterion that is not met**. Everything else — naming,

@@ -4,10 +4,12 @@ try:  # first: no test may read real credentials or run `gh auth token` (tests/_
     from . import _isolation  # noqa: F401
     from .test_console import as_job, problem, stand_in
     from .test_console_reads import P, ScriptTestCase, dto, load
+    from .test_pr import reviews_as_posted
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
     from test_console import as_job, problem, stand_in
     from test_console_reads import P, ScriptTestCase, dto, load
+    from test_pr import reviews_as_posted
 import io
 import os
 import sys
@@ -223,7 +225,8 @@ class SecurityCheckTest(ScriptTestCase):
                 mock.patch.object(pr, "base_project_text", return_value=""), \
                 mock.patch.object(pr.gh, "review_login", return_value=None), \
                 mock.patch.object(pr.gh, "app_mode", return_value=False), \
-                mock.patch.object(pr.gh, "acts_as_owner", return_value=False):
+                mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
+                reviews_as_posted():
             return pr.gate("acme/tc", 57)
 
     def test_the_gate_passes_and_fails_on_the_linked_items_labels(self):

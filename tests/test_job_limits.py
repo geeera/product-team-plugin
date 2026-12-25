@@ -5,10 +5,12 @@ try:  # first: no test may read real credentials or run `gh auth token` (tests/_
     from . import _isolation  # noqa: F401
     from .test_console import fixture
     from .test_console_reads import P, ScriptTestCase, dto, load
+    from .test_pr import reviews_as_posted
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
     from test_console import fixture
     from test_console_reads import P, ScriptTestCase, dto, load
+    from test_pr import reviews_as_posted
 import copy
 import errno
 import io
@@ -556,6 +558,9 @@ class ReworkReviewsTest(JobTestCase):
                       mock.patch.object(pr.console, "pr_items", side_effect=lambda _: {"items": self.items})):
             patch.start()
             self.addCleanup(patch.stop)
+        history = reviews_as_posted()
+        self.edit_history = history.__enter__()
+        self.addCleanup(history.__exit__, None, None, None)
 
     @staticmethod
     def review(login, body, minute):

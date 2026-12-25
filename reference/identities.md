@@ -170,7 +170,9 @@ settings and deleting the old one there.
 - **Verdicts**: with the review app configured, `pr gate` counts only `<review-slug>[bot]`; the login list in
   `project.yml` cannot widen that. Without the key in a session it falls back to `team.reviewer_logins`, read from
   the PR's **base branch** (a PR cannot name its own reviewers). The gate fails when the review bot is the team bot or
-  when `team.reviewer_logins` lists the team bot.
+  when `team.reviewer_logins` lists the team bot. A verdict counts only as it was posted: the gate reads every
+  review's edit history through GraphQL, and a counted reviewer's review that was edited (by anyone) or has no edit
+  record voids every verdict up to it; without GraphQL no verdict counts ([workflow](workflow.md#review-gate-proportional-reviews)).
 - **Commits**: `scripts/pr commit -m "…" [git commit args]` runs `git commit` as
   `<slug>[bot] <id+slug[bot]@users.noreply.github.com>`, linked to the bot on GitHub. When the bot cannot be looked
   up it commits nothing; `--author` is refused. Reusing a commit (`--amend`, `-C`, `-c`, `--reuse-message`,
@@ -251,6 +253,8 @@ It does not:
 | `history: rest-only` / `history_error`: GraphQL is unavailable in this session | expected in Claude Code cloud sessions (GraphQL is blocked there): edited comments are ignored, unedited ones count; nothing to fix |
 | `history: rest-only` / `history_error`: anything else | GitHub's GraphQL API did not answer (outage, or a token without Issues read); the run went on with REST timestamps; the next run retries GraphQL |
 | `answers` → `ignored`: it may have been edited and its edit history could not be fetched | you (or anyone) edited the comment and this session has no edit history; write the command again in a new comment |
+| `pr gate`: `…: no verdict that can be checked as posted (review N by … : it was edited after it was posted …): post it again` | a counted reviewer's review was changed after it was posted (or GitHub has no edit record of it): every verdict up to it is void; run the reviews again so each verdict is a new review |
+| `pr gate`: `…: no verdict that can be checked as posted (the reviews' edit history could not be read: …)` | the session has no GitHub GraphQL API (blocked in Claude Code cloud sessions) or it failed: nothing passes here; run `pr gate` and `pr merge` from a session that reaches GraphQL |
 | `inbox update`: warning: could not pin | 0.11: pinning needs GraphQL; pin the "Needs you" issue by hand once, the scripts find it by label (on the console `inbox update` is a no-op) |
 | `console: this project is still on GitHub Issues` (exit 3) | the project runs product-team 0.12 before its cutover to the console: stay on 0.11 until then |
 | `TC_… is not set: run this inside a console job` | the console scripts run only in a console job, which gets `TC_API_URL`, `TC_JOB_TOKEN`, `TC_PROJECT` from its runner |

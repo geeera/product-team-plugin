@@ -736,9 +736,10 @@ def git_host() -> str:
 
 
 def check_task(repo: str, branch: str, base: Optional[str] = None) -> None:
-    """Hold a console `task` job to its item's branch, and a new pull request to its base (ptlib/joblimits.py)."""
+    """Hold a console `task` job to its item's branch, and a new pull request to its base; a `design-revision` job opens
+    none (ptlib/joblimits.py)."""
     try:
-        job = joblimits.task_job()
+        job = joblimits.task_job(opening=base is not None)
         joblimits.check_task_branch(job, repo, branch)
     except console.ConsoleError as exc:
         sys.exit(f"the console could not be read for this job ({_cause(exc)}): nothing is pushed or opened")

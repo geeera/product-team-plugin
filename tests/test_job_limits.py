@@ -10,15 +10,17 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console import fixture
     from test_console_reads import P, ScriptTestCase, dto, load
 import copy
+import errno
 import io
 import os
 import re
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from ptlib import teamconfig, vendoring
+from ptlib import joblimits, teamconfig, vendoring
 
 pr = load("pr")
 backlog = load("backlog")
@@ -97,7 +99,8 @@ class TextInputTest(JobTestCase):
         self.assertEqual(self.fake.seen, [])
 
     def test_a_job_passes_the_text_on_standard_input(self):
-        self.serve_job(kind="design-revision", role="ui-designer")
+        self.serve_job(payload={"base": "dev", "branchPrefix": "feature", "pr": None})
+        self.serve_item()
         with stdin("Closes TC-412\n\nТекст"):
             code, _, err = self.run_cli(pr, *self.CALLS[0][1], "-")
         self.assertEqual(code, 0, err)
@@ -270,6 +273,58 @@ class DesignFilesTest(JobTestCase):
                 code, err = self.revision("--out", str(path), before_write=swap)
                 self.assertEqual(code, 1)
                 self.assertIn("--out", err)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
+
+    def test_only_a_plain_file_is_opened_for_the_revision(self):
+        fifo = self.temp / "rev.json"
+        os.mkfifo(fifo)
+        result = {}
+        # A blocking open would wait for a reader for ever: the thread and its timeout make that a failure, not a hang.
+        worker = threading.Thread(target=lambda: result.update(answer=self.revision("--out", str(fifo))), daemon=True)
+        worker.start()
+        worker.join(10)
+        if worker.is_alive():
+            os.close(os.open(fifo, os.O_RDONLY | os.O_NONBLOCK))
+            worker.join(10)
+            self.fail("the open waited for a reader")
+        code, err = result["answer"]
+        self.assertEqual(code, 1)
+        self.assertIn("--out", err)
+        self.assertIn("not a plain file", err)
+
+    def test_a_path_that_cannot_be_opened_as_a_plain_file_is_a_job_limit(self):
+        own = self.temp / "rev.json"
+        for number in (errno.ENXIO, errno.ELOOP, errno.EACCES):
+            with self.subTest(errno=number), \
+                    mock.patch.object(joblimits.os, "open", side_effect=OSError(number, os.strerror(number))):
+                with self.assertRaises(joblimits.JobLimit) as raised:
+                    joblimits.write_temp_file(own, "--out", "text")
+                self.assertIn("--out", str(raised.exception))
+                if number == errno.ENXIO:
+                    self.assertIn("not a plain file", str(raised.exception))
+        self.assertFalse(own.exists())
+
+    def test_a_refused_default_file_never_mentions_out(self):
+        outside = self.tmp / "elsewhere.json"
+        default = design_cli.default_revision_file(design_cli.target()["revision"])
+        cases = (("a link", lambda: default.symlink_to(outside)),
+                 ("a second name", lambda: os.link(self.file, default)))
+        for name, plant in cases:
+            with self.subTest(case=name):
+                plant()
+                try:
+                    code, err = self.revision()
+                finally:
+                    default.unlink()
+                self.assertEqual(code, 1)
+                self.assertIn("the revision file", err)
+                self.assertNotIn("--out", err)
+                self.assertNotIn("leave it out", err)
+        with self.subTest(case="a temp folder in the clone"), mock.patch.dict(os.environ, {"TMPDIR": str(self.repo)}):
+            code, err = self.revision()
+            self.assertEqual(code, 1)
+            self.assertNotIn("--out", err)
+        self.assertFalse(outside.exists())
         self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
 
     def test_a_job_without_its_temp_folder_writes_and_reads_no_revision_file(self):
@@ -458,6 +513,12 @@ class TaskBranchTest(JobTestCase):
         self.serve_job(kind="design-revision", role="ui-designer")
         code, err = self.push("design/781-v4")
         self.assertEqual(code, 0, err)
+
+    def test_a_design_revision_opens_no_pull_request(self):
+        self.serve_job(kind="design-revision", role="ui-designer")
+        code, err = self.create("dev", "design/781-v4")
+        self.assertEqual(code, 1)
+        self.assertIn("design-revision", err)
 
     def test_every_other_kind_pushes_and_opens_nothing(self):
         for kind in ("orchestrate", "chat", "slot-dev", "slot-pm", "burn", "a-kind-of-a-newer-console"):

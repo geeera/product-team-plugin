@@ -119,7 +119,7 @@ def cmd_revision(args) -> int:
     root = repo_root().resolve()
     if path == root or root in path.parents:
         raise ConsoleError("the revision file goes outside the repository: it is never committed",
-                           type="input-invalid", field="--out")
+                           type="input-invalid", field="--out" if args.out else None)
     joblimits.write_temp_file(path, "--out" if args.out else "the revision file",
                               json.dumps(design.apply_input_of(rev), ensure_ascii=False, indent=2) + "\n")
     out({"revision": rev["id"], "issue": rev["issue"], "round": rev["round"], "base_sha": rev["baseSha"],

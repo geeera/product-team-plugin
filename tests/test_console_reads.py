@@ -144,11 +144,16 @@ class BacklogReadTest(ScriptTestCase):
         self.fake.on("GET", f"{P}/items/1/decisions", page("decisions", [{
             "id": 4, "command": "approve", "text": "", "askId": 1, "reversesCommentId": None, "via": "web",
             "decidedAt": "2026-11-12T11:00:00.000Z", "sourceUrl": None}]))
+        self.fake.on("GET", f"{P}/items/1/attachments",
+                     (200, fixture("attachments.list")["response"]["body"], {}))
         code, out, _ = self.run_cli(backlog, "show", "1")
         self.assertEqual(code, 0)
         self.assertEqual(sorted(p.split("?")[0] for p in self.paths()),
                          sorted([f"{P}/items/1", f"{P}/items/1/asks", f"{P}/sprints", f"{P}/items/1/comments",
-                                 f"{P}/items/1/decisions"]))
+                                 f"{P}/items/1/decisions", f"{P}/items/1/attachments"]))
+        self.assertEqual(out["files"], [{"id": "00000000000000000000000001", "name": "Снимок экрана.png",
+                                         "kind": "image", "size": 64, "state": "ready", "on_item": True,
+                                         "comments": []}])
         self.assertEqual((out["number"], out["title"], out["body"]), (1, "Export to CSV", ""))
         item = fixture("items.get")["response"]["body"]  # what `chat act` binds and names (team-console#1553)
         self.assertEqual((out["version"], out["sprint"], out["severity"]),

@@ -6,6 +6,7 @@ take what the job skills use. Outside a job nothing here refuses anything.
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
@@ -77,11 +78,16 @@ def write_temp_file(path: Path, option: str, text: str) -> None:
     if not in_job():
         path.write_text(text, encoding="utf-8")
         return
-    if temp_file(str(path), option) != path:
+    # Checked here, not through temp_file: its advice names an option, and `option` may be a default file.
+    resolved = path.resolve()
+    if resolved != path or not _inside(resolved, temp_folder()):
         raise JobLimit(f"{option}: {path} became a link: nothing is written")
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        # O_NONBLOCK: a FIFO or a socket fails here (ENXIO) instead of waiting for a reader.
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     except OSError as exc:
+        if exc.errno == errno.ENXIO:
+            raise JobLimit(f"{option}: {path} is not a plain file of its own: nothing is written") from None
         raise JobLimit(f"{option}: {path} cannot be written ({exc.strerror})") from None
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         info = os.fstat(fd)
@@ -136,14 +142,16 @@ def check_merge(method: str, ci_only: bool) -> None:
 
 # `pr push` and `pr create` of a `task` job
 
-def task_job() -> Optional[Dict[str, Any]]:
+def task_job(opening: bool = False) -> Optional[Dict[str, Any]]:
     """`{number, key, issue, given}` of a `task` job's one item; None outside a job and for a `design-revision` job,
-    which pushes its design branch. No other kind pushes or opens a pull request. A job or an item that cannot be read
-    raises ConsoleError: the caller then pushes nothing."""
+    which pushes its design branch and, `opening` a pull request, is refused. No other kind pushes or opens a pull
+    request. A job or an item that cannot be read raises ConsoleError: the caller then pushes nothing."""
     if not in_job():
         return None
     dto = console.job(console.job_id())
     if dto["kind"] == "design-revision":
+        if opening:
+            raise JobLimit("a design-revision job opens no pull request: it pushes the branch of its design PR")
         return None
     if dto["kind"] != "task":
         raise JobLimit(f"a {dto['kind']} job pushes nothing: only `task` and `design-revision` jobs push a branch or "
@@ -156,6 +164,20 @@ def task_job() -> Optional[Dict[str, Any]]:
     if item.get("number") != number or not key or "-" not in key:
         raise JobLimit(f"the console's item {number} has no key: nothing is pushed or opened")
     return {"number": number, "key": key, "issue": console.as_issue(item), "given": console.job_payload(dto) or {}}
+
+
+def rework_of(pr_number: int) -> bool:
+    """Whether this is a `task` job, which reads the verdicts on its own item's pull request only: any other number is
+    a JobLimit. False outside a job and for every other kind. An unreadable job or link raises ConsoleError."""
+    if not in_job():
+        return False
+    dto = console.job(console.job_id())
+    if dto["kind"] != "task":
+        return False
+    linked = {row.get("number") for row in console.pr_items(pr_number)["items"]}
+    if len(dto["items"]) != 1 or dto["items"][0] not in linked:
+        raise JobLimit(f"PR #{pr_number} is not linked to this task job's item: its reviews are not read here")
+    return True
 
 
 def _linked_to(repo: str, branch: str, number: int) -> bool:

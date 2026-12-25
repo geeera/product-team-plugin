@@ -13,7 +13,33 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   download is never kept. A refusal (files off, the job's or the day's allowance, an old runner, a deleted file) says
   what to do next in the script's own words and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
   copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
-  **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
+  `task` and `review` name `files list` and `files get` among their commands. **Runner:** it must carry both in those
+  jobs' lists and let Read open `$TMPDIR/tc-files`; until then the job is refused the command, works without the file
+  and says so. A runner that does not stream files passes on at most 8 MiB per file.
+- **The job skills spell each command as the runner's list does (team-console#1567).** `orchestrate`, `review` and
+  `task` list the commands their kind of job may run, written out as `.claude/product-team/scripts/pr …` and
+  `.claude/product-team/scripts/backlog …`, one plain command per call, long text on standard input under a marker
+  made up for that command, and name the commands the job leaves alone. A test compares each skill with its list.
+  - `orchestrate` no longer fetches: the runner syncs the clone. A move whose note was not stored is named in the
+    summary.
+  - `review` never checks out the PR head or runs its code. It reads the change with `pr diff`, `pr files`,
+    `git show <sha>:<path>`, `git grep`, `git diff` and `git log`, and judges behaviour from CI and the PR's
+    evidence; a QA verdict says so.
+  - `task` runs the contract commands through `npx --no-install nx`, installs with `npm ci`, and ends `blocked`
+    when the change needs a new dependency. Write creates folders and `git rm` removes files.
+    A rework reads its blockers with `pr reviews`, which in a `task` job prints only the newest verdict of each role
+    by the project's reviewing identity, on a pull request linked to the job's item. Migration: a project whose
+    reworks run as console jobs lists its review app in `team.reviewer_logins`.
+  - The role agents the jobs follow (`qa`, `reviewer`, `security`, `fullstack-dev*`) say that in a console job the
+    job skill decides what runs; outside a job they apply as written.
+- **Design temp files (team-console#1567).** In a console job the temp folder may be reached through a link. The
+  revision file is written only when it is a plain file with one name, opened without waiting; anything else is
+  refused. A refusal of the default revision file names no option.
+- **A `design-revision` job opens no pull request (team-console#1567).** It pushes its design PR's branch; `pr create`
+  is refused.
+- **Developers tell the owner what changes for them (team-console#1556).** Every PR body ends with a `## For the owner`
+  section: at most 5 short plain sentences in the owner's language, or that nothing visible changes. The console's PR
+  page will show it as the author's words; the gate and the verdicts never read it. Migration: none.
 - **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
   characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
   which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a

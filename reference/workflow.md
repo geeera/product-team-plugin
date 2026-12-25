@@ -120,6 +120,11 @@ into the PR body under **How it was verified**: the commands, the observed resul
 screenshots for UI). For a change with runtime behaviour, QA treats missing evidence as an unmet criterion; docs,
 CI or config-only PRs state how they were checked instead.
 
+**For the owner.** The PR body ends with a `## For the owner` section: at most 5 short plain sentences in the owner's
+language on what changes for them, or that nothing visible does. The console shows it on the PR page as the author's
+words. It is never evidence and never an input to a verdict or the gate; QA reports a sentence the
+diff contradicts as a follow-up, never a blocker.
+
 ## Backlog = GitHub Issues, behind the adapter
 
 Always go through `${CLAUDE_PLUGIN_ROOT}/scripts/backlog` (see the `backlog` skill). Never call `gh issue`

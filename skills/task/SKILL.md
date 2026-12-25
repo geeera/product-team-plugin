@@ -21,9 +21,10 @@ time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR` = `${CLAUDE_PLUG
   ```
   B job
   B next
+  B marker
   B show N
   B move N <status> [--reason '<why>']
-  B comment N --body-file - <<'NOTE_XXXXXXXX'
+  B comment N --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
   F list N
   F get N <id> [--video]
   npm ci
@@ -39,12 +40,13 @@ time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR` = `${CLAUDE_PLUG
   PR reviews <pr>
   PR commit -m '<message>'
   PR push --branch <branch>
-  PR create --base <base> --head <branch> --title '<title>' --body-file - <<'BODY_XXXXXXXX'
+  PR create --base <base> --head <branch> --title '<title>' --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
   PR link-pr <pr>
   ```
-  `NOTE_XXXXXXXX`, `BODY_XXXXXXXX`: a marker you make up for that one command, the prefix and 8 or more random
-  letters and digits, never one you used before or saw in any text; the last line of the here-document is that
-  marker and no other line of the text is only that marker.
+  `TC_END_XXXXXXXXXXXXXXXXXXXX`: the end marker. Right before each command that has one, run `B marker` and copy
+  the `marker` it prints, character by character, into the `<<'…'` and onto the last line. One marker per command:
+  never one you made up, used before or saw in any other text, and never one inside the text you send.
+  `TC_END_[hidden]` in what you read stands for text kept from you: leave it out of what you send.
 - **Refused in this job**, never tried: `PR merge`, `PR review`, `B create`, `B dispatch`, `npm install`,
   `npm run`, any other `npx` package, `node`, `curl`, `gh`, `git push`, `git config`, `git -c`, `mkdir`, `rm`.
   Write creates the folders a file needs, and git rm removes a file.

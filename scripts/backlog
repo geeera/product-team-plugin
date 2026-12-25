@@ -9,8 +9,8 @@ Every write is the job's: what only the owner decides (approving, leaving `propo
 refused with the item's console page, where the owner does it.
 
   --body-file - reads standard input; a console job takes only that form.
-  `show` and `list` print any TC_END_ followed by letters or digits (the chat's end marker) as TC_END_[hidden]; a
-  title or body holding that mask is refused.
+  Every command but `marker` prints any TC_END_ followed by letters or digits (an end marker) as TC_END_[hidden]; a
+  title or body holding that mask is refused, and in a console job so is a body holding a marker.
 
   backlog init                                   check the console has the plugin's labels (it seeds them at the
                                                  cutover; adding one is the owner's): exit 1 naming the missing ones
@@ -57,6 +57,9 @@ refused with the item's console page, where the owner does it.
   backlog sprint current|list
   backlog sprint create TITLE DUE_DATE           DUE_DATE = demo day, YYYY-MM-DD; the console numbers the sprint
 
+  backlog marker                                 {"marker": "TC_END_…"}: the end line of the next here-document, 20
+                                                 random letters and digits, fresh on every call, used once
+
 Console-driven orchestration (team-console ADR 0010; TC_JOB_ID names this job, the runner sets it):
   backlog job                                    this job: kind, role, state, items, the task payload (base,
                                                  branch_prefix, pr, run; null while the console does not send it)
@@ -84,8 +87,8 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typing import Optional  # noqa: E402
 
-from ptlib import brief, chat, console, files, gh, joblimits, owner, ownerrequests, picker, project  # noqa: E402
-from ptlib import review, teamconfig  # noqa: E402
+from ptlib import brief, console, files, gh, joblimits, markers, owner, ownerrequests, picker  # noqa: E402
+from ptlib import project, review, teamconfig  # noqa: E402
 from ptlib.console import instant  # noqa: E402
 from ptlib.calendar import KYIV, compute, pick_current_sprint  # noqa: E402
 from ptlib.labels import LABELS, STATUSES, KINDS, SEVERITIES  # noqa: E402
@@ -93,15 +96,16 @@ from ptlib.tiers import ORDER as TIERS  # noqa: E402
 
 
 def out(data) -> None:
-    json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+    # Marker-shaped text is never printed from the console's rows: the one marker a job sees is `backlog marker`'s.
+    json.dump(markers.mask_markers(data), sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")
 
 
 def unmasked(text: str, what: str) -> str:
-    """`text`, unless it holds the mask `show`/`list` print in place of marker-shaped text: written back, it would
+    """`text`, unless it holds the mask `out` prints in place of marker-shaped text: written back, it would
     replace the text it hid, which is not known here."""
-    if chat.MASKED_MARKER in text:
-        sys.exit(f"the {what} holds {chat.MASKED_MARKER}, which `backlog show` and `list` print in place of hidden "
+    if markers.MASKED_MARKER in text:
+        sys.exit(f"the {what} holds {markers.MASKED_MARKER}, which `backlog` prints in place of hidden "
                  "text: write it without that")
     return text
 
@@ -109,7 +113,7 @@ def unmasked(text: str, what: str) -> str:
 def body_arg(args) -> str:
     if getattr(args, "body_file", None):
         try:
-            return unmasked(joblimits.read_text(args.body_file, "--body-file"), "body")
+            return unmasked(joblimits.read_body(args.body_file, "--body-file"), "body")
         except joblimits.JobLimit as exc:
             sys.exit(str(exc))
         except OSError as exc:
@@ -158,6 +162,10 @@ def decision_entry(d: dict) -> dict:
             "reverses_comment_id": d.get("reversesCommentId"), "url": console.text_of(d, "sourceUrl")}
 
 
+def cmd_marker(_args) -> None:
+    print(json.dumps({"marker": markers.new_marker()}))
+
+
 def cmd_init(_args) -> None:
     # The console seeds the plugin's labels at the cutover and only the owner adds labels: this checks, never writes.
     present = {console.text_of(label, "name") for label in console.labels() if isinstance(label, dict)}
@@ -177,7 +185,7 @@ def cmd_list(args) -> None:
     if labels:
         filters["label"] = labels[0]  # the console takes one label per request; the rest narrow the answer here
     found = console.issues(sprint_titles(sprints), **filters)
-    out(chat.mask_markers([summary(i) for i in found if set(labels) <= set(i["labels"])]))
+    out([summary(i) for i in found if set(labels) <= set(i["labels"])])
 
 
 def cmd_show(args) -> None:
@@ -205,7 +213,7 @@ def cmd_show(args) -> None:
                      "at": text(a, "createdAt")} for a in asks]
     data["decisions"] = [decision_entry(d) for d in console.item_decisions(number)]
     data.update(files.summary_of(number))
-    out(chat.mask_markers(data))  # the chat's end marker is never shown from item text (SECURITY on #103)
+    out(data)
 
 
 def cmd_answers(args) -> None:
@@ -798,6 +806,7 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="backlog", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
+    sub.add_parser("marker")
     ls = sub.add_parser("list")
     ls.add_argument("--status"); ls.add_argument("--kind"); ls.add_argument("--label", action="append")
     ls.add_argument("--milestone"); ls.add_argument("--state", default="open", choices=["open", "closed", "all"])
@@ -857,7 +866,7 @@ def main() -> None:
     args = p.parse_args(argv)
 
     handlers = {
-        "init": cmd_init, "list": cmd_list, "show": cmd_show, "answers": cmd_answers, "reversals": cmd_reversals,
+        "init": cmd_init, "marker": cmd_marker, "list": cmd_list, "show": cmd_show, "answers": cmd_answers, "reversals": cmd_reversals,
         "requests": cmd_requests, "next": cmd_next, "sprint": cmd_sprint,
         "create": cmd_create, "ask": cmd_ask, "answer": cmd_answer, "decide": cmd_decide, "move": cmd_move,
         "milestone": cmd_milestone, "close": cmd_close, "edit": cmd_edit, "label": cmd_label, "queue": cmd_queue,

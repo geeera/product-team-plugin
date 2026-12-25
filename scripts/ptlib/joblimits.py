@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import console, gh, picker, review, teamconfig
+from . import console, gh, markers, picker, review, teamconfig
 
 STDIN = "-"
 MERGE_METHOD = "squash"
@@ -43,6 +43,23 @@ def read_text(path: str, option: str) -> str:
         raise JobLimit(f"{option} takes `-` in a console job: pass the text on standard input")
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def read_body(path: str, option: str) -> str:
+    """`read_text`, for text a job sends on: one holding an end marker is refused. A here-document that did not end
+    where it should carries its marker, so a half-sent or overlong text never leaves the job."""
+    text = read_text(path, option)
+    if in_job():
+        try:
+            markers.refuse_marker(text, option)
+        except console.ConsoleError as exc:
+            raise JobLimit(f"{option}: {exc.detail}") from None
+    return text
+
+
+def shown(value: Any) -> Any:
+    """What a script prints from GitHub: in a console job with marker-shaped text masked, as the console's rows are."""
+    return markers.mask_markers(value) if in_job() else value
 
 
 # Files

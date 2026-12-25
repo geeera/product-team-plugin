@@ -92,7 +92,8 @@
   pr git-identity      the bot's GIT_AUTHOR_…/GIT_COMMITTER_… as `export` lines (for inspection; commit with
                        `pr commit`); prints nothing without a team app
 
-Output is JSON (the diff is plain text).
+Output is JSON (the diff is plain text). In a console job any TC_END_ followed by letters or digits in it reads
+TC_END_[hidden], and a `create` or `review` text holding a marker is refused.
 """
 from __future__ import annotations
 
@@ -119,13 +120,13 @@ from ptlib import checks, console, gh, joblimits, mergetext, project, provenance
 
 
 def out(data) -> None:
-    json.dump(data, sys.stdout, indent=2, ensure_ascii=False)
+    json.dump(joblimits.shown(data), sys.stdout, indent=2, ensure_ascii=False)
     sys.stdout.write("\n")
 
 
 def body_arg(args) -> str:
     if getattr(args, "body_file", None):
-        return joblimits.read_text(args.body_file, "--body-file")
+        return joblimits.read_body(args.body_file, "--body-file")
     if args.body is None:
         sys.exit("--body or --body-file is required")
     return args.body
@@ -1115,7 +1116,8 @@ def main() -> None:
         elif args.cmd == "checks":
             out(ci(repo, view(repo, args.number)["head_sha"]))
         elif args.cmd == "diff":
-            sys.stdout.write(gh.raw(f"repos/{repo}/pulls/{args.number}", "application/vnd.github.diff"))
+            sys.stdout.write(joblimits.shown(gh.raw(f"repos/{repo}/pulls/{args.number}",
+                                                    "application/vnd.github.diff")))
         elif args.cmd == "review":
             out(post_review(repo, args.number, args.commit, body_arg(args)))
         elif args.cmd == "reviews":

@@ -21,7 +21,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-from ptlib import chat as chatlib
+from ptlib import chat as chatlib, markers
 from ptlib import console
 
 chat = load("chat")
@@ -570,7 +570,7 @@ class MarkerTest(ChatTestCase):
         self.assertEqual(len(set(markers)), len(markers))
 
     def test_markers_come_from_the_system_random_source(self):
-        with mock.patch.object(chatlib.secrets, "choice", side_effect=lambda alphabet: alphabet[-1]) as choice:
+        with mock.patch.object(markers.secrets, "choice", side_effect=lambda alphabet: alphabet[-1]) as choice:
             self.assertEqual(chatlib.new_marker(), "TC_END_" + "9" * 20)
         self.assertEqual(choice.call_count, 20)
         self.assertEqual(len({chatlib.new_marker() for _ in range(200)}), 200)
@@ -589,7 +589,7 @@ class MarkerTest(ChatTestCase):
                     self.fake.seen = []
                     code, out, err = run()
                     self.assertEqual((code, out, self.fake.seen), (1, None, []))
-                    self.assertIn("chat end marker", err)
+                    self.assertIn("end marker", err)
                     self.assertNotIn(marker[7:], err)  # the refusal never repeats it
         code, _, err = self.reply("TC_END_ is how the marker starts; no marker follows")
         self.assertNotIn("chat end marker", err)
@@ -614,7 +614,7 @@ class MaskTest(ChatTestCase):
         value = {"TC_END_key": ["TC_END_ alone", "xTC_END_9y", 3, None, True, {"version": 7}]}
         self.assertEqual(chatlib.mask_markers(value),
                          {"TC_END_key": ["TC_END_ alone", "xTC_END_[hidden]", 3, None, True, {"version": 7}]})
-        self.assertIsNone(chatlib.MARKER_IN_TEXT.search("TC_END_ alone"))
+        self.assertIsNone(markers.MARKER_IN_TEXT.search("TC_END_ alone"))
 
     def test_the_mask_sent_back_is_refused_before_any_request(self):
         for name, run in (("reply", lambda: self.reply(f"Said: {chatlib.MASKED_MARKER}")),
@@ -724,7 +724,7 @@ class SkillTest(unittest.TestCase):
         # The template is the only marker the skill shows: the script prints the real one.
         self.assertEqual(set(re.findall(r"<<'([A-Za-z0-9_]+)'", text)), {TEMPLATE})
         self.assertNotRegex(text, r"(?m)^(ACTION|REPLY)(_X+)?$")
-        self.assertRegex(TEMPLATE, r"\A" + chatlib.MARKER_PREFIX + "X{%d}\\Z" % chatlib.MARKER_LENGTH)
+        self.assertRegex(TEMPLATE, r"\A" + chatlib.MARKER_PREFIX + "X{%d}\\Z" % markers.MARKER_LENGTH)
 
     def test_the_skill_ends_every_here_document_with_the_scripts_marker(self):
         text = " ".join(skill_text().split())
@@ -918,7 +918,7 @@ class SkillExamplesTest(ChatTestCase):
 
     def test_the_template_is_shaped_as_the_markers_the_script_prints(self):
         self.assertEqual(len(TEMPLATE), len(chatlib.new_marker()))
-        self.assertIsNotNone(chatlib.MARKER_IN_TEXT.search(TEMPLATE))  # a copied template is refused like a marker
+        self.assertIsNotNone(markers.MARKER_IN_TEXT.search(TEMPLATE))  # a copied template is refused like a marker
 
 
 class PlainFormTest(ChatTestCase):

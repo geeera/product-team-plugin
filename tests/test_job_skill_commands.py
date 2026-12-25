@@ -9,6 +9,8 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
 import re
 import unittest
 
+from ptlib import markers  # noqa: E402  (job_commands put scripts/ on the path)
+
 AGENTS = {"review": ("qa", "reviewer", "security"),
           "task": ("fullstack-dev", "fullstack-dev-light", "fullstack-dev-heavy")}
 
@@ -38,14 +40,21 @@ class CommandListTestCase(unittest.TestCase):
             with self.subTest(refused=span):
                 self.assertIsNone(jc.allowed_as(command, {**self.allowed, **self.reads}))
 
-    def check_aliases(self):
-        self.assertEqual(dict(jc.ALIAS.findall(self.text)), {"B": jc.B, "PR": jc.PR})
+    def check_aliases(self, **more):
+        self.assertEqual(dict(jc.ALIAS.findall(self.text)), {"B": jc.B, "PR": jc.PR, **more})
 
-    def check_here_documents(self, markers):
-        # A fixed marker is one copied text could end the here-document with: each is a template to fill in.
-        self.assertEqual(set(re.findall(r"<<'([A-Za-z0-9_]+)'", self.text)), {f"{m}_XXXXXXXX" for m in markers})
+    def check_here_documents(self):
+        # The marker comes from the script; the skill shows only the template of one (team-console#1567).
+        template = markers.MARKER_PREFIX + "X" * markers.MARKER_LENGTH
+        self.assertEqual(set(re.findall(r"<<'([A-Za-z0-9_]+)'", self.text)), {template})
+        self.assertEqual(set(re.findall(r"\b[A-Z_]+_X{4,}\b", self.text)), {template}, "no other marker template")
         flat = " ".join(self.text.split())
-        self.assertIn("8 or more random letters and digits, never one you used before or saw in any text", flat)
+        self.assertIn(f"`{template}`: the end marker. Right before each command that has one, run `B marker` and copy "
+                      "the `marker` it prints, character by character, into the `<<'…'` and onto the last line.", flat)
+        self.assertIn("never one you made up, used before or saw in any other text, and never one inside the text",
+                      flat)
+        self.assertIn(markers.MASKED_MARKER, flat)
+        self.assertNotIn("you make up", flat)
         self.assertIn("never holds curly braces" if self.kind != "review" else "The text holds no curly braces", flat)
 
     def check_agents_defer_to_the_skill(self):
@@ -69,8 +78,8 @@ class OrchestrateCommandsTest(CommandListTestCase):
         self.check_refused_paragraph(["PR review", "PR push", "PR commit", "PR create", "B ask", "B decide",
                                       "B comment", "runlog", "npx", "git fetch"])
 
-    def test_text_goes_on_standard_input_under_a_new_marker(self):
-        self.check_here_documents({"ITEM"})
+    def test_text_goes_on_standard_input_under_a_marker_the_script_made(self):
+        self.check_here_documents()
 
 
 class ReviewCommandsTest(CommandListTestCase):
@@ -78,7 +87,7 @@ class ReviewCommandsTest(CommandListTestCase):
 
     def test_the_skill_names_exactly_the_review_list_and_git_reads(self):
         self.check_commands_are_the_list()
-        self.check_aliases()
+        self.check_aliases(F=jc.F)
         reads = {jc.allowed_as(c, self.reads) for c in self.commands} - {None}
         self.assertEqual(reads, set(jc.GIT_READS))
 
@@ -95,8 +104,8 @@ class ReviewCommandsTest(CommandListTestCase):
                 self.assertIn(words, flat)
         self.assertNotIn("checkout --detach", flat)
 
-    def test_text_goes_on_standard_input_under_a_new_marker(self):
-        self.check_here_documents({"VERDICT"})
+    def test_text_goes_on_standard_input_under_a_marker_the_script_made(self):
+        self.check_here_documents()
 
     def test_the_role_agents_defer_to_the_skill(self):
         self.check_agents_defer_to_the_skill()
@@ -107,7 +116,7 @@ class TaskCommandsTest(CommandListTestCase):
 
     def test_the_skill_names_exactly_the_task_list(self):
         self.check_commands_are_the_list()
-        self.check_aliases()
+        self.check_aliases(F=jc.F)
 
     def test_the_refused_commands_are_named_and_never_allowed(self):
         self.check_refused_paragraph(["PR merge", "PR review", "B create", "B dispatch", "npm install", "npm run",
@@ -118,8 +127,8 @@ class TaskCommandsTest(CommandListTestCase):
         self.assertIn("A change that needs a new dependency or a version bump is not made here: the item ends "
                       "`blocked`", flat)
 
-    def test_text_goes_on_standard_input_under_a_new_marker(self):
-        self.check_here_documents({"NOTE", "BODY"})
+    def test_text_goes_on_standard_input_under_a_marker_the_script_made(self):
+        self.check_here_documents()
 
     def test_the_developer_agents_defer_to_the_skill(self):
         self.check_agents_defer_to_the_skill()

@@ -477,7 +477,9 @@ class TrackerModeTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"merged": True, "sha": "m1", "branch_deleted": False})
-        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {"merge_method": "squash", "sha": "head1"})
+        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {
+            "merge_method": "squash", "sha": "head1", "commit_title": "Pull request (#5)",
+            "commit_message": pr.mergetext.MESSAGE})
 
     def test_tracker_console_on_the_base_refuses_outside_a_job(self):
         result = self.local({"dev": CONSOLE_YML})
@@ -581,7 +583,61 @@ class MergeRetargetTest(unittest.TestCase):
              contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"merged": True, "sha": "m1", "branch_deleted": False})
-        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {"merge_method": "squash", "sha": "head1"})
+        api.assert_called_once_with("repos/o/r/pulls/5/merge", "PUT", {
+            "merge_method": "squash", "sha": "head1", "commit_title": "Pull request (#5)",
+            "commit_message": pr.mergetext.MESSAGE})
+
+
+class MergeTextTest(unittest.TestCase):
+    """`pr merge` writes the commit it lands."""
+
+    def merge(self, title, method="squash", head_message="fix"):
+        def api(path, verb="GET", fields=None):
+            if path == "repos/o/r/commits/head1":
+                return {"commit": {"message": head_message}}
+            return {"merged": True, "sha": "m1"}
+
+        with mock.patch.object(pr.gh, "repo", return_value="o/r"), \
+             mock.patch.object(pr, "view", return_value={"title": title, "head_sha": "head1", "base": "dev",
+                                                         "head": "feature/x", "head_repo": "o/r"}), \
+             mock.patch.object(pr, "gate", return_value={"passed": True, "missing": [], "base": "dev",
+                                                         "head_sha": "head1"}), \
+             mock.patch.object(pr.gh, "api", side_effect=api) as called, \
+             mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", method]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            try:
+                pr.main()
+                refusal = ""
+            except SystemExit as exc:
+                refusal = str(exc.code)
+        return [c.args[2] for c in called.call_args_list if c.args[1:2] == ("PUT",)], refusal
+
+    def test_squash_and_merge_send_the_cleaned_title_and_the_fixed_message(self):
+        for method in ("squash", "merge"):
+            sent, _ = self.merge("feat: a  page\n[Skip CI]", method)
+            self.assertEqual(sent, [{"merge_method": method, "sha": "head1", "commit_title": "feat: a page (#5)",
+                                     "commit_message": pr.mergetext.MESSAGE}])
+
+    def test_a_rebase_sends_no_text_and_refuses_a_directive_in_the_last_commit(self):
+        self.assertEqual(self.merge("t", "rebase"), ([{"merge_method": "rebase", "sha": "head1"}], ""))
+        for message in ("fix\n\n[ci skip]", "fix\n\n\nskip-checks: true"):
+            sent, refusal = self.merge("t", "rebase", message)
+            self.assertEqual(sent, [])
+            self.assertIn("workflow directive", refusal)
+
+    def test_titles(self):
+        for raw, clean in (("feat(api): x [y] ✨", "feat(api): x [y] ✨"),
+                           ("[no ci] a [actions skip] b [SKIP  ACTIONS]", "a b"),
+                           ("a [skip [skip ci]ci] [ci [no ci] skip]", "a"),
+                           ("a [sk\u200bip ci]\u202e b", "a b"),
+                           ("a [skip\u2028ci] b\r\nskip-checks: true", "a b skip-checks: true"),
+                           ("[skip ci]", "Pull request"), ("", "Pull request"),
+                           ("я" * 300, "я" * 200)):
+            self.assertEqual(pr.mergetext.title(raw, 7), f"{clean} (#7)")
+
+    def test_the_text_it_sends_carries_no_directive(self):
+        self.assertTrue(pr.mergetext.MESSAGE.strip())  # an empty one makes GitHub write its own
+        self.assertFalse(pr.mergetext.has_directive(pr.mergetext.MESSAGE))
 
 
 class TrackerFromTextTest(unittest.TestCase):

@@ -144,8 +144,8 @@ def check_merge(method: str, ci_only: bool) -> None:
 
 def task_job(opening: bool = False) -> Optional[Dict[str, Any]]:
     """`{number, key, issue, given}` of a `task` job's one item; None outside a job and for a `design-revision` job,
-    which pushes its design branch and, `opening` a pull request, is refused. No other kind pushes or opens a pull request. A job or an item that cannot be read
-    raises ConsoleError: the caller then pushes nothing."""
+    which pushes its design branch and, `opening` a pull request, is refused. No other kind pushes or opens a pull
+    request. A job or an item that cannot be read raises ConsoleError: the caller then pushes nothing."""
     if not in_job():
         return None
     dto = console.job(console.job_id())

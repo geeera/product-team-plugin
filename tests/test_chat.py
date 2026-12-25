@@ -1227,8 +1227,10 @@ class RunControlTest(ChatTestCase):
         self.fake.on("GET", f"{P}/orchestration", (200, IDLE, {}))
         code, out, err = self.act(run_form("run.start", fx["request"]["body"]["reply"]))
         self.assertEqual((code, out), (1, None))
-        self.assertEqual(self.posts()[-1]["body"]["binding"], {"run": None})
-        self.assertEqual(self.posts()[-1]["body"]["target"], {})
+        sent = self.posts()[-1]["body"]
+        self.assertEqual({k: v for k, v in sent.items() if k != "clientKey"},
+                         dict({k: v for k, v in fx["request"]["body"].items() if k != "clientKey"},
+                              authorisedBy=OWNER_MESSAGE))
         for words in ("«Запустить команду»", "«Доска»", "start-off", "Nothing was written"):
             self.assertIn(words, err)
 

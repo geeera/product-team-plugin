@@ -5,19 +5,16 @@ A file is untrusted: its name is printed as data and never becomes a path. It la
 from __future__ import annotations
 
 import os
-import re
 import secrets
 import stat
-import tempfile
 from typing import Any, Dict, List, Optional
 
-from . import console
+from . import console, joblimits
 from .console import ConsoleError
 
 FOLDER = "tc-files"
 FILE_MAX_BYTES = 200 * 1000 * 1000  # `@shared/contracts` attachments.ts ATTACHMENT_FILE_MAX_BYTES
 FREE_MARGIN = 64 * 1024 * 1024  # TMPDIR is memory in the container backend: leave the job room to work
-_ID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 # ATTACHMENT_MEDIA_TYPES of the console; a type not named here is a download no tool should guess about.
 EXTENSIONS = {
     "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif",
@@ -31,8 +28,8 @@ STOPS = ("attachments-off", "attachments-budget", "attachment-job-limit")
 
 def _file(row: Any) -> Dict[str, Any]:
     size = row.get("sizeBytes") if isinstance(row, dict) else None
-    if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not _ID.fullmatch(row["id"]) \
-            or not isinstance(size, int) or isinstance(size, bool) or not 0 <= size <= FILE_MAX_BYTES:
+    if not isinstance(row, dict) or not console.is_ulid(row.get("id")) or not isinstance(size, int) \
+            or isinstance(size, bool) or not 0 <= size <= FILE_MAX_BYTES:
         raise ConsoleError("a file in the answer has no id or size", type="unexpected-answer")
     frame_ms = row.get("frameMs")
     return {"id": row["id"], "name": console.text_of(row, "name"), "kind": console.text_of(row, "kind"),
@@ -80,7 +77,10 @@ def summary_of(number: Any) -> Dict[str, Any]:
 def folder() -> str:
     """The job's own folder for files, made on first use. Anything already there that another user made or can read,
     or a link, is refused."""
-    path = os.path.join(tempfile.gettempdir(), FOLDER)
+    try:
+        path = os.path.join(joblimits.temp_folder(), FOLDER)
+    except joblimits.JobLimit as exc:
+        raise ConsoleError(str(exc), type="folder-untrusted") from None
     try:
         os.mkdir(path, 0o700)
     except FileExistsError:

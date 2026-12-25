@@ -254,6 +254,7 @@ It does not:
 | `inbox update`: warning: could not pin | 0.11: pinning needs GraphQL; pin the "Needs you" issue by hand once, the scripts find it by label (on the console `inbox update` is a no-op) |
 | `console: this project is still on GitHub Issues` (exit 3) | the project runs product-team 0.12 before its cutover to the console: stay on 0.11 until then |
 | `TC_… is not set: run this inside a console job` | the console scripts run only in a console job, which gets `TC_API_URL`, `TC_JOB_TOKEN`, `TC_PROJECT` from its runner |
+| `console job: … no job folder here` / `… two job folders …` / `… job folder of the same runner only` | in a runner's job the scripts take the job id, the console socket and the temp folder from `<runner home>/jobs/<job id>/`: run them from the job's clone |
 | `the owner approves in the console: <url>` | approving, leaving `proposed` and editing approved text are yours: the team asks (`backlog ask`) and links the item |
 | `this job does not hold the item (item-not-held)` | `pr link-pr`: a developer's job links a PR only to the item it was given; the branch or `--item` names another |
 | `security-check`: `the items linked to PR #N could not be read from the console` | the gate failed closed and requires SECURITY: run the review, or fix the console or the job environment and check again |

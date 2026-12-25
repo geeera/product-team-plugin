@@ -37,7 +37,7 @@ def row(n, size=len(PNG), media="image/png", kind="image", name="screen.png", st
 class FilesTestCase(ScriptTestCase):
     def setUp(self):
         super().setUp()
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         env = mock.patch.dict(os.environ, {"TMPDIR": self.tmp})
         env.start()
@@ -144,6 +144,14 @@ class GetTest(FilesTestCase):
         self.assertEqual((code, out["files"]), (1, []))
         self.assertIn("not this job's own folder", out["not_fetched"][0]["why"])
         self.assertEqual(self.asked_for(1), 0)
+
+    def test_without_the_jobs_own_temp_folder_nothing_is_fetched(self):
+        self.attach(row(1))
+        self.content(1)
+        with mock.patch.dict(os.environ, {"TMPDIR": "tmp"}):
+            code, out, _ = self.get(1)
+        self.assertEqual((code, out["files"], self.asked_for(1)), (1, [], 0))
+        self.assertIn("TMPDIR", out["not_fetched"][0]["why"])
 
     def test_a_file_cut_short_or_too_long_is_retried_once_and_never_kept(self):
         for sent in (PNG[:10], PNG + b"more", b""):

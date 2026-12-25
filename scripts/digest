@@ -8,7 +8,8 @@ digest job replaces it.
 
 Channels, first one configured wins (values from GitHub Secrets, never in code):
   PT_TELEGRAM_TOKEN + PT_TELEGRAM_CHAT     a Telegram bot the owner created with @BotFather
-  PT_NTFY_TOPIC [+ PT_NTFY_SERVER]         an ntfy.sh topic (free app, no account)
+  PT_NTFY_TOPIC [+ PT_NTFY_SERVER]         an ntfy.sh topic (free app, no account); in a
+                                           runner's job always on ntfy.sh itself
 """
 from __future__ import annotations
 

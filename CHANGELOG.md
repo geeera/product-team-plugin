@@ -14,18 +14,49 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   what to do next and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
   copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
   **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
+- **Breaking (script contract): `chat act` reads a plain form, not JSON (team-console#1600).** Under the chat turn's
+  launch flags the Claude CLI (2.1.325, 2.1.326) refuses a quoted here-document with a straight quote or apostrophe
+  inside curly braces, so every JSON action was refused before it reached the script. `chat act --body-file -` now
+  takes `name: value` lines (`kind`, `item`, `version`, `authorised-by`, `sprint`, `move`, `item-kind`, `severity`,
+  `title`; `none` for an empty sprint or severity), then `body:` and `reply:` blocks whose every line is indented by
+  two spaces. Unknown, repeated or missing names, a field after a block and an unindented block line are refused; a
+  line of a block is text whatever it says. The request to the console, the client key and the outcomes are those of
+  the same action in 0.14.0. Migration: none, no released runner allows `chat act` yet. `pm-chat` sends no curly
+  braces, rewrites a text the runner refuses plainly once (saying what was left out), and ends with a reply of
+  letters, digits and simple punctuation if that is refused too.
+  Hardened after review: `reply:` comes right after the `name: value` lines and before `body:` (the other order is
+  refused), so a `reply:` copied into a body is always a refused repeat; a `name: value` line holding a control
+  character or a line separator (U+2028, U+2029, NEL, a lone CR, VT, FF) is refused, block text unchanged; every
+  refusal, the console's `chat-action-invalid` and `item-invalid` included, speaks the form's names (`title:`,
+  `sprint:`, …), never a JSON member, and says `none` where the console says `null`. `pm-chat` ends every
+  `chat act` and `chat reply` here-document with a marker it makes up for that command (`ACTION_` or `REPLY_` plus 8
+  or more random letters and digits; the examples show the template `ACTION_XXXXXXXX`), since a copied line that is only
+  a fixed marker ended the here-document and let the next line run as a command. It stores the owner's words as sent: a
+  note's body is the owner's text without the order; a new task's body is the owner's text under «Со слов владельца:»,
+  then «Критерии приёмки:» it writes; only text in curly braces is put into words, in its place. A title is one line,
+  the owner's or its own. The reply names only what the PM wrote (a title, the criteria, a rewrite asked for) and what
+  it put into words, left out or added, never «как вы написали» about the rest, copies nothing out of a task, and is
+  worded so it is true whichever way the console decides, never «предлагаю» for an order. A new task gets `severity:`
+  only when the owner says how urgent it is, and the PM never says the chat cannot do something unless the skill or a
+  refusal says so.
 - **The scripts take less inside a console job (team-console#1567).** Outside a job nothing is refused that was not
   before. In a job:
   - `--body-file` (`pr create|review`, `backlog create|comment|edit|decide`) and `design outcome --question-file`
     take only `-`: the text on standard input. `-` now works outside a job too, and the skills and agents use it.
   - `pr commit` takes the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty` and paths
-    after `--`.
+    after `--`. A commit without a message is refused, except `--amend --no-edit`.
   - `pr merge` takes only `--method squash [--delete-branch]`. The stage cut, back-merges and the self-update PR
     (`--ci-only`) are merged outside a console job.
   - `design revision --out` and `design apply --revision` name files of the temp folder only, `design check|shoot`
-    files of the clone only.
+    files of the clone only. The temp folder is the one `TMPDIR` names; without it both refuse, and a link that
+    appears at `--out` before the write is not followed.
   - In a `task` job `pr push` and `pr create` take only the branch of the job's own item, or of a pull request linked
-    to it, and `pr create` only the base the console gave.
+    to it, and `pr create` only the base the console gave. Of the other kinds only `design-revision` pushes.
+  - `slot-pm` and `qa-regression` say which of their steps wait for a run outside a console job.
+- **Console scripts take the job's identity from the job folder.** In a runner's job the job id, the console socket and
+  the temp folder come from `<runner home>/jobs/<job id>/`, which every runner release makes, and GitHub and ntfy are
+  reached at the scripts' built-in addresses. The environment gives only the token and the project. A runner's job
+  without its folder is refused. Outside a runner's job nothing changes.
 - **The job skills name the role files where they are.** `task`, `review` and `design-revision` pointed at
   `.claude/product-team/agents/`; the vendored files are in `.claude/agents/`.
 

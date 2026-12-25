@@ -97,7 +97,7 @@ class TextInputTest(JobTestCase):
         self.assertEqual(self.fake.seen, [])
 
     def test_a_job_passes_the_text_on_standard_input(self):
-        self.serve_job(kind="slot-dev", role="orchestrator")
+        self.serve_job(kind="design-revision", role="ui-designer")
         with stdin("Closes TC-412\n\nТекст"):
             code, _, err = self.run_cli(pr, *self.CALLS[0][1], "-")
         self.assertEqual(code, 0, err)
@@ -127,7 +127,8 @@ class CommitOptionsTest(JobTestCase):
 
     def test_a_job_commits_with_a_message_and_plain_flags(self):
         for argv in (("-m", "feat: x"), ("-m", "a", "-m", "b", "--", "a.py", "-F"), ("-a", "-m", "x"), ("-am", "x"),
-                     ("--message", "x"), ("--message=x",), ("-m", "--file"), ("--amend", "--no-edit"), ("--no-edit",)):
+                     ("--message", "x"), ("--message=x",), ("-m", "--file"), ("--amend", "--no-edit"), ("--no-edit", "-a", "--amend"),
+                     ("--amend", "-m", "x")):
             with self.subTest(argv=argv):
                 code, err, commit = self.commit(*argv)
                 self.assertEqual(code, 0, err)
@@ -145,11 +146,21 @@ class CommitOptionsTest(JobTestCase):
                 self.assertIn("pr commit", err)
                 commit.assert_not_called()
 
+    def test_a_commit_without_a_message_is_refused(self):
+        for argv in (("-a",), ("--amend",), ("--no-edit",), ("--allow-empty",), ("-q", "--", "a.py"),
+                     ("--", "-m", "x"), ("--amend", "--", "--no-edit")):
+            with self.subTest(argv=argv):
+                code, err, commit = self.commit(*argv)
+                self.assertEqual(code, 1)
+                self.assertIn("needs the message", err)
+                commit.assert_not_called()
+
     def test_outside_a_job_git_takes_every_option(self):
-        with outside_a_job():
-            code, err, commit = self.commit("-F", str(self.file), "--no-verify")
-        self.assertEqual(code, 0, err)
-        commit.assert_called_once_with(["-F", str(self.file), "--no-verify"])
+        for argv in (("-F", str(self.file), "--no-verify"), ("-a",)):
+            with self.subTest(argv=argv), outside_a_job():
+                code, err, commit = self.commit(*argv)
+                self.assertEqual(code, 0, err)
+                commit.assert_called_once_with(list(argv))
 
 
 class DesignFilesTest(JobTestCase):
@@ -161,8 +172,8 @@ class DesignFilesTest(JobTestCase):
         self.repo.mkdir()
         self.temp = self.tmp / "temp"
         self.temp.mkdir()
-        for patch in (mock.patch.object(design_cli, "repo_root", return_value=self.repo),
-                      mock.patch.object(design_cli.tempfile, "gettempdir", return_value=str(self.temp)),
+        for patch in (mock.patch.dict(os.environ, {"TMPDIR": str(self.temp)}),
+                      mock.patch.object(design_cli, "repo_root", return_value=self.repo),
                       mock.patch.object(design_cli, "target", return_value={
                           "issue": 781, "revision": "01M6YSNJ0000000000RV000001", "round": "v4", "job": JOB})):
             patch.start()
@@ -203,6 +214,82 @@ class DesignFilesTest(JobTestCase):
                 self.assertIn("temp folder", err)
         self.assertFalse(outside.exists())
         self.assertFalse((self.tmp / "x.json").exists())
+
+    REVISION = {"id": "r", "issue": 781, "round": "v4", "baseSha": "a" * 40, "state": "open", "ops": [],
+                "comments": [], "note": None, "words": []}
+
+    def revision(self, *argv, before_write=None):
+        """`design revision` of a served revision; `before_write` runs after the path was checked."""
+        def apply_input(_rev):
+            if before_write:
+                before_write()
+            return {"ops": []}
+
+        with mock.patch.object(design_cli.design, "revision", return_value=self.REVISION), \
+                mock.patch.object(design_cli.design, "apply_input_of", side_effect=apply_input):
+            return self.design("revision", *argv)[:2]
+
+    def test_the_revision_file_is_written_in_the_temp_folder(self):
+        own = self.temp / "rev.json"
+        own.write_text("a longer text of an earlier run", encoding="utf-8")
+        code, err = self.revision("--out", str(own))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(own.read_text(encoding="utf-8"), '{\n  "ops": []\n}\n')
+
+    def test_a_temp_folder_reached_through_a_link_works_without_options(self):
+        link = self.tmp / "link-to-temp"
+        link.symlink_to(self.temp)
+        with mock.patch.dict(os.environ, {"TMPDIR": str(link)}), \
+                mock.patch.object(design_cli.design, "round_dir", return_value=self.repo):
+            code, err = self.revision()
+            self.assertEqual(code, 0, err)
+            code, err, node = self.design("apply")
+        self.assertEqual(code, 0, err)
+        written = Path(node.call_args.args[0][2])
+        self.assertIn(self.temp, written.parents)
+        self.assertEqual(written.read_text(encoding="utf-8"), '{\n  "ops": []\n}\n')
+
+    def test_a_second_name_of_another_file_is_not_written(self):
+        own = self.temp / "rev.json"
+        os.link(self.file, own)
+        code, err = self.revision("--out", str(own))
+        self.assertEqual(code, 1)
+        self.assertIn("--out", err)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
+
+    def test_a_link_made_after_the_check_is_not_followed(self):
+        own, folder = self.temp / "rev.json", self.temp / "folder"
+        folder.mkdir()
+
+        def link_the_folder():
+            folder.rmdir()
+            folder.symlink_to(self.tmp)
+
+        for path, swap in ((own, lambda: own.symlink_to(self.file)), (folder / "text.md", link_the_folder)):
+            with self.subTest(path=path):
+                code, err = self.revision("--out", str(path), before_write=swap)
+                self.assertEqual(code, 1)
+                self.assertIn("--out", err)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), "text of a file")
+
+    def test_a_job_without_its_temp_folder_writes_and_reads_no_revision_file(self):
+        for value in ("", str(self.tmp / "missing"), "temp"):
+            with self.subTest(value=value), mock.patch.dict(os.environ, {"TMPDIR": value}), \
+                    mock.patch.object(design_cli.design, "round_dir", return_value=self.repo):
+                for argv in ((), ("--out", str(self.temp / "rev.json"))):
+                    code, err = self.revision(*argv)
+                    self.assertEqual(code, 1)
+                    self.assertIn("TMPDIR", err)
+                code, err, node = self.design("apply")
+                self.assertEqual(code, 1)
+                self.assertIn("TMPDIR", err)
+                node.assert_not_called()
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_outside_a_job_the_revision_file_needs_no_temp_folder(self):
+        with outside_a_job(), mock.patch.dict(os.environ, {"TMPDIR": ""}):
+            code, err = self.revision("--out", str(self.tmp / "elsewhere.json"))
+        self.assertEqual(code, 0, err)
 
     def test_apply_reads_a_revision_file_of_the_temp_folder_only(self):
         with mock.patch.object(design_cli.design, "round_dir", return_value=self.repo):
@@ -367,14 +454,24 @@ class TaskBranchTest(JobTestCase):
         self.serve_job(items=(412, 413))
         self.assertEqual(self.push("feature/tc-412-x")[0], 1)
 
-    def test_another_kind_and_a_run_outside_a_job_push_as_before(self):
-        self.serve_job(kind="slot-dev", role="orchestrator")
-        self.assertEqual(self.push("chore/anything")[0], 0)
-        seen = len(self.fake.seen)
+    def test_a_design_revision_pushes_the_design_branch(self):
+        self.serve_job(kind="design-revision", role="ui-designer")
+        code, err = self.push("design/781-v4")
+        self.assertEqual(code, 0, err)
+
+    def test_every_other_kind_pushes_and_opens_nothing(self):
+        for kind in ("orchestrate", "chat", "slot-dev", "slot-pm", "burn", "a-kind-of-a-newer-console"):
+            with self.subTest(kind=kind):
+                self.serve_job(kind=kind, role="orchestrator")
+                for code, err in (self.push("feature/tc-412-x"), self.create("dev", "feature/tc-412-x")):
+                    self.assertEqual(code, 1)
+                    self.assertIn(kind, err)
+
+    def test_a_run_outside_a_job_pushes_as_before(self):
         with outside_a_job():
             self.assertEqual(self.push("chore/anything")[0], 0)
             self.assertEqual(self.create("main", "chore/anything")[0], 0)
-        self.assertEqual(len(self.fake.seen), seen)
+        self.assertEqual(self.fake.seen, [])
 
 
 class SkillTextTest(unittest.TestCase):

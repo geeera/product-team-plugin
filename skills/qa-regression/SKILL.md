@@ -19,7 +19,8 @@ Runs inside the calling slot's run protocol. `B` = `${CLAUDE_PLUGIN_ROOT}/script
    `stage`, the usual review gate (`PR gate`; failed rounds labelled as in `slot-qa`: `review-failed`, then
    `tier-up`; `+security` when `PR security-check` requires it), merge with `PR merge --method squash`. Then
    `devops` opens the back-merge PR `stage` → `dev` and merges it with
-   `PR merge --method merge --ci-only` when green. No other changes enter `stage`.
+   `PR merge --method merge --ci-only` when green. In a console job pushing, opening a PR and `--ci-only` are refused:
+   triage and label the blockers, list the fix and the back-merge as waiting in step 4. No other changes enter `stage`.
 4. **Release status** — comment on the sprint's `team:demo` issue: open blockers (links), findings by severity,
    the team's recommendation. Any open `release-blocker` = automatic no-go (the owner may override at the demo
    with a written reason).

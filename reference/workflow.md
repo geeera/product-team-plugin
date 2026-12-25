@@ -44,7 +44,7 @@ feature/<issue>-<slug> ──PR──▶ dev ──cut 2 days before demo──�
   instead of the owner's account; without it both behave like plain git. `pr push` never forces and pushes only
   team branches: `feature/`, `fix/`, `hotfix/`, `chore/`, `backmerge/`, `revert/`, `design/`, `docs/`.
 - **Inside a console job the scripts take less** (team-console#1567): `--body-file` and `--question-file` only as `-`
-  (standard input); `PR commit` the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty`
+  (standard input), never `--body`; no argument holding a `TC_END_` marker; `PR commit` the message with `-m`, beside `-a`, `-q`, `--amend`, `--no-edit`, `--allow-empty`
   and paths after `--`; `PR merge` only `--method squash [--delete-branch]`, so branch operations and the
   self-update PR are merged outside a console job; `DS` files only from the clone or the temp folder; and a `task`
   job pushes only its own item's branch and opens its PR only into the base the console gave. Of the other kinds

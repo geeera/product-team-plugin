@@ -24,13 +24,15 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   no list item, and before an ordered list that cannot start after a paragraph, outside fenced code; indented
   continuations, quotes and tables are left alone. Limits and the replay key are judged on the result. The skill
   asks for a blank line around a list. Migration: none.
-
 - **A console step stops on a review history it cannot read (team-console#1600).** When `pr gate` answers
   `unchecked_reviews.error` (GitHub's GraphQL API could not be read, as in a console job without a GitHub
   credential), `orchestrate` merges nothing, requests no review and files no follow-ups for that PR, says it has to
   be merged from a local session, and ends with `next: owner`. Its `<ROLE>: no verdict that can be checked as posted`
   entries are no longer read as a missing review, which was requested again on later steps and runs. A review that
   is really missing while the history is readable is requested as before. Migration: none.
+- **Clearer gate messages (team-console#1556).** A role without a countable verdict is asked to `post a new one`, also
+  when it never had one. An edit history that cannot be read says to try again first. `pr --help` says that `pr reviews`
+  outside a rework job prints reviews unchecked. Migration: none.
 - **The job skills take the here-document's end marker from a script (team-console#1567).** `backlog marker` prints
   one: `TC_END_` and 20 letters and digits from the system's random source, fresh on every call, without a request.
   `task`, `review` and `orchestrate` run it right before each command that sends text and end the here-document with
@@ -39,6 +41,12 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   `backlog` commands that read `--body-file -` refuse a text that holds a marker or that mask. Outside a job `pr` is
   unchanged. Migration: none for a project; a runner that limits these jobs to a command list must allow
   `backlog marker` for them and needs this release or later.
+- **A console job gives `pr` and `backlog` long text on standard input only (team-console#1567).** There `--body` is
+  refused and the message names `--body-file -`, the form the job skills already use. A title, a reason, a commit
+  message or any other argument follows the same end-marker rule as the text. When `backlog move` or `close` stores
+  its change but not the reason, the command it prints to finish (`partial.next`) takes the text on standard input too, and
+  `partial.text` holds that text. Outside a job
+  nothing changes. Migration: none, unless a project's own job instructions use `--body`.
 - **Agents open the files the owner attached (team-console#1555 slice 3).** New script `files` (`list N`, `get N ID...
   [--video]`): what is attached to an item and its comments, fetched one by one into `$TMPDIR/tc-files` (folder 0700,
   files 0600, named by the console's id and type, never by the owner's file name) and printed as paths to open with

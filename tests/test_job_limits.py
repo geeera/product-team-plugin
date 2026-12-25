@@ -109,6 +109,26 @@ class TextInputTest(JobTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.api.call_args.args[2]["body"], "Closes TC-412\n\nТекст")
 
+    def test_a_job_never_takes_a_text_as_an_argument(self):
+        for module, argv in self.CALLS:
+            for body in (("--body", "text"), ("--body=text",), ("--body", "text", "--body-file", "-")):
+                with self.subTest(argv=argv[0], body=body), stdin("other text"):
+                    code, out, err = self.run_cli(module, *argv[:-1], *body)
+                    self.assertEqual((code, out), (1, None))
+                    self.assertIn("standard input", err)
+        self.api.assert_not_called()
+        self.assertEqual(self.fake.seen, [])
+
+    def test_outside_a_job_a_text_is_taken_as_an_argument(self):
+        with outside_a_job():
+            for module in (pr, backlog):
+                self.assertEqual(module.body_arg(mock.Mock(body_file=None, body="text")), "text")
+
+    def test_a_failed_reason_note_is_finished_on_standard_input_in_a_job(self):
+        self.assertEqual(backlog.note_command(7, "why"), "backlog comment 7 --body-file -")
+        with outside_a_job():
+            self.assertEqual(backlog.note_command(7, "why"), "backlog comment 7 --body why")
+
     def test_text_that_is_not_utf8_is_an_error(self):
         with mock.patch("sys.stdin", io.TextIOWrapper(io.BytesIO(b"\xff\xfe"), encoding="utf-8")):
             code, _, err = self.run_cli(backlog, "comment", "412", "--body-file", "-")
@@ -150,6 +170,29 @@ class EndMarkerTest(JobTestCase):
                     self.assertNotIn(self.MARKER, err)
         self.api.assert_not_called()
         self.assertEqual(self.fake.seen, [])
+
+    def test_an_argument_holding_a_marker_never_leaves_a_job(self):
+        calls = ((pr, ("create", "--base", "dev", "--head", "feature/tc-412-x", "--body-file", "-", "--title")),
+                 (pr, ("commit", "-m")),
+                 (backlog, ("create", "--kind", "chore", "--body-file", "-", "--title")),
+                 (backlog, ("edit", "412", "--title")),
+                 (backlog, ("move", "412", "blocked", "--reason")),
+                 (backlog, ("close", "412", "--reason")))
+        with mock.patch.object(pr, "commit") as commit:
+            for module, argv in calls:
+                for text in (f"a {self.MARKER}", "a TC_END_[hidden] b"):
+                    with self.subTest(argv=argv[0], text=text), stdin("text"):
+                        code, out, err = self.run_cli(module, *argv, text)
+                        self.assertEqual((code, out), (1, None))
+                        self.assertIn("end marker", err)
+                        self.assertNotIn(self.MARKER, err)
+        commit.assert_not_called()
+        self.api.assert_not_called()
+        self.assertEqual(self.fake.seen, [])
+
+    def test_outside_a_job_an_argument_with_a_marker_is_passed_on(self):
+        with outside_a_job():
+            joblimits.check_arguments(["-m", self.MARKER])
 
     def test_a_text_may_name_the_prefix(self):
         with stdin("every here-document ends with a TC_END_ marker"):
@@ -488,7 +531,7 @@ class TaskBranchTest(JobTestCase):
 
     def create(self, base, head):
         self.api.reset_mock()
-        code, _, err = self.run_cli(pr, "create", "--base", base, "--head", head, "--title", "t", "--body", "b")
+        code, _, err = self.run_cli(pr, "create", "--base", base, "--head", head, "--title", "t", text="b")
         self.assertEqual(self.api.called, code == 0)
         return code, err
 

@@ -93,7 +93,7 @@ class ReviewTest(SocketJobTestCase):
     def review(self, number=5, commit=HEAD, body=BODY):
         with mock.patch.object(pr.gh, "api", return_value={"id": 9, "html_url": "https://github.com/r/9"}) as api, \
                 mock.patch.object(pr.gh, "review_token", return_value=None):
-            code, out, err = self.run_cli(pr, "review", str(number), "--commit", commit, "--body", body)
+            code, out, err = self.run_cli(pr, "review", str(number), "--commit", commit, text=body)
         return code, out, err, api
 
     def serve_job(self, **target):

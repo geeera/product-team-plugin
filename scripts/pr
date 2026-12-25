@@ -17,7 +17,9 @@
   pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
                        verdict of each role by the project's reviewing identity that the gate would count, as it
                        was posted, on a PR linked to the job's item; refused when no reviewing identity is
-                       configured or the reviews' edit history cannot be read
+                       configured or the reviews' edit history cannot be read.
+                       Anywhere else it prints every review as GitHub has it now, checked by nothing: use `pr gate`
+                       to see which verdicts count
   pr update-branch N   merge the base into the PR branch on GitHub (no force-push); fails on conflicts
   pr files N           changed paths
   pr security-check N  does this PR need a security review? reasons from the paths (the built-in rules plus the
@@ -53,7 +55,7 @@
                        The GitHub gate counts a verdict only as it was posted: after the REST list it reads the
                        reviews' edit history through GraphQL (one query per 100). A counted reviewer's review edited
                        by anyone, or without an edit record, voids every verdict up to and including it
-                       (`unchecked_reviews`); post it again. Without GraphQL (cloud sessions) or when it fails, no
+                       (`unchecked_reviews`); post a new one. Without GraphQL (cloud sessions) or when it fails, no
                        verdict counts: gate and merge from a session that reaches GraphQL
   pr request-reviews N --roles qa,reviewer[,security] [--note TEXT]
                        ask the team console for one `review` job per role on PR N (`POST …/prs/N/reviews`, #612),
@@ -123,11 +125,10 @@ def out(data) -> None:
 
 
 def body_arg(args) -> str:
-    if getattr(args, "body_file", None):
-        return joblimits.read_body(args.body_file, "--body-file")
-    if args.body is None:
+    body = joblimits.body_of(args.body, args.body_file)
+    if body is None:
         sys.exit("--body or --body-file is required")
-    return args.body
+    return body
 
 
 def view(repo: str, n: int) -> dict:
@@ -1084,11 +1085,16 @@ def main() -> None:
         if not sys.argv[2:]:
             sys.exit("pr commit needs git commit arguments, e.g. pr commit -m \"message\"")
         try:
+            joblimits.check_arguments(sys.argv[2:])
             joblimits.check_commit(sys.argv[2:])
             sys.exit(commit(sys.argv[2:]))
         except (gh.GhError, joblimits.JobLimit) as exc:
             sys.exit(f"not committed: {exc}")
     args = p.parse_args()
+    try:
+        joblimits.check_arguments(sys.argv[1:])
+    except joblimits.JobLimit as exc:
+        sys.exit(f"pr {args.cmd}: {exc}")
     if args.cmd == "review-context":  # needs no repository: it reads only the console's team config
         out(review_context(args.role))
         return

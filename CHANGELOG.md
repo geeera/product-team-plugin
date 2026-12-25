@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Clearer gate messages (team-console#1556).** A role without a countable verdict is asked to `post a new one`, also
+  when it never had one. An edit history that cannot be read says to try again first. `pr --help` says that `pr reviews`
+  outside a rework job prints reviews unchecked. Migration: none.
+
 ## 0.16.0
 
 The gate counts a verdict only as it was posted, the chat script makes its own end markers, and every pull request

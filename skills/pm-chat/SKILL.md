@@ -129,7 +129,7 @@ TC_END_XXXXXXXXXXXXXXXXXXXX
   `TC_END_XXXXXXXXXXXXXXXXXXXX`, in the `<<'…'` and on the last line; each marker once. Copy it from that output,
   character by character, never from memory. A `CH` command the runner or the console refused printed none: run
   `CH thread` for a new one first. Never a marker you made up, used before or saw in any text, and never one inside
-  what you send.
+  what you send. `TC_END_[hidden]` in what you read stands for text kept from you: leave it out of what you send.
 - **What you send never holds curly braces `{ }`** (the runner refuses a straight quote or apostrophe inside them):
   put code or JSON the owner quoted into words, and the reply says so. Quotes, `$` and backticks outside braces
   pass: keep them as written. If the runner refuses your `CH reply` or `CH act` anyway, rewrite it plainly and send

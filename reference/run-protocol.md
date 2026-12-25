@@ -170,6 +170,8 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   punctuation. A line that is only the here-document's marker ends it, and what follows would run as a command of
   its own; so every `chat act` and `chat reply` ends with the `marker` the last chat command printed (`TC_END_` and 20
   letters and digits from the system's random source, fresh on every call), which no text the PM read can hold. A
-  refusal prints none, so the PM runs `chat thread` for a new one; a text holding a marker is refused.
+  refusal prints none, so the PM runs `chat thread` for a new one; a text holding a marker is refused. Any other
+  `TC_END_` with letters or digits in what `chat` and `backlog show`/`list` print reads `TC_END_[hidden]` (the
+  stored text is unchanged), and a text sent back with that mask is refused, so it never replaces what it hid.
 - **Older runner.** A runner whose allow-list lacks `chat act --body-file -` refuses the command; the skill then
   answers as before (where the owner does it, a ready title and acceptance points) and never claims it was done.

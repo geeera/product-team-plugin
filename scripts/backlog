@@ -9,6 +9,8 @@ Every write is the job's: what only the owner decides (approving, leaving `propo
 refused with the item's console page, where the owner does it.
 
   --body-file - reads standard input; a console job takes only that form.
+  `show` and `list` print any TC_END_ followed by letters or digits (the chat's end marker) as TC_END_[hidden]; a
+  title or body holding that mask is refused.
 
   backlog init                                   check the console has the plugin's labels (it seeds them at the
                                                  cutover; adding one is the owner's): exit 1 naming the missing ones
@@ -82,7 +84,7 @@ from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typing import Optional  # noqa: E402
 
-from ptlib import brief, console, gh, joblimits, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
+from ptlib import brief, chat, console, gh, joblimits, owner, ownerrequests, picker, project, review, teamconfig  # noqa: E402
 from ptlib.console import instant  # noqa: E402
 from ptlib.calendar import KYIV, compute, pick_current_sprint  # noqa: E402
 from ptlib.labels import LABELS, STATUSES, KINDS, SEVERITIES  # noqa: E402
@@ -94,15 +96,24 @@ def out(data) -> None:
     sys.stdout.write("\n")
 
 
+def unmasked(text: str, what: str) -> str:
+    """`text`, unless it holds the mask `show`/`list` print in place of marker-shaped text: written back, it would
+    replace the text it hid, which is not known here."""
+    if chat.MASKED_MARKER in text:
+        sys.exit(f"the {what} holds {chat.MASKED_MARKER}, which `backlog show` and `list` print in place of hidden "
+                 "text: write it without that")
+    return text
+
+
 def body_arg(args) -> str:
     if getattr(args, "body_file", None):
         try:
-            return joblimits.read_text(args.body_file, "--body-file")
+            return unmasked(joblimits.read_text(args.body_file, "--body-file"), "body")
         except joblimits.JobLimit as exc:
             sys.exit(str(exc))
         except OSError as exc:
             sys.exit(f"cannot read --body-file {args.body_file}: {exc.strerror}")
-    return args.body or ""
+    return unmasked(args.body or "", "body")
 
 
 # Reads: the team console's tracker. Its rows are data; each handler prints only fields it checked the type of.
@@ -165,7 +176,7 @@ def cmd_list(args) -> None:
     if labels:
         filters["label"] = labels[0]  # the console takes one label per request; the rest narrow the answer here
     found = console.issues(sprint_titles(sprints), **filters)
-    out([summary(i) for i in found if set(labels) <= set(i["labels"])])
+    out(chat.mask_markers([summary(i) for i in found if set(labels) <= set(i["labels"])]))
 
 
 def cmd_show(args) -> None:
@@ -192,7 +203,7 @@ def cmd_show(args) -> None:
                      "recommended": text(a, "recommended"), "state": text(a, "state"),
                      "at": text(a, "createdAt")} for a in asks]
     data["decisions"] = [decision_entry(d) for d in console.item_decisions(number)]
-    out(data)
+    out(chat.mask_markers(data))  # the chat's end marker is never shown from item text (SECURITY on #103)
 
 
 def cmd_answers(args) -> None:
@@ -477,7 +488,7 @@ def cmd_create(args) -> None:
             sys.exit(f"unknown severity {args.severity}; one of {SEVERITIES}")
         fields["severity"] = args.severity
     question = ask_input(args) if args.kind == "question" else None
-    payload = {"title": args.title, "body": body_arg(args), "kind": args.kind, "status": "proposed",
+    payload = {"title": unmasked(args.title, "title"), "body": body_arg(args), "kind": args.kind, "status": "proposed",
                "labels": flags, **fields}
     sprints = None
     if args.milestone:
@@ -599,7 +610,7 @@ def cmd_close(args) -> None:
 def cmd_edit(args) -> None:
     patch = {}
     if args.title:
-        patch["title"] = args.title
+        patch["title"] = unmasked(args.title, "title")
     if args.body_file or args.body:
         patch["body"] = body_arg(args)  # the ask is a row of its own now, nothing in the body to keep
     if not patch:

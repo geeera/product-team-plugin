@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -624,6 +625,20 @@ class MergeTextTest(unittest.TestCase):
             sent, refusal = self.merge("t", "rebase", message)
             self.assertEqual(sent, [])
             self.assertIn("workflow directive", refusal)
+            self.assertIn("--method squash", refusal)
+            self.assertIn("--method merge", refusal)
+
+    def test_the_trailer_is_found_on_its_own_line_in_any_case_and_spacing(self):
+        for message in ("fix\n\nskip-checks: true", "fix\n\n  Skip-Checks :\ttrue \r\n", "SKIP-CHECKS:TRUE"):
+            self.assertTrue(pr.mergetext.has_directive(message), message)
+        for message in ("fix\nskip-checks:\ntrue", "skip-checks: true, really", "no skip-checks: true"):
+            self.assertFalse(pr.mergetext.has_directive(message), message)
+
+    def test_a_message_of_a_million_newlines_is_checked_in_linear_time(self):
+        started = time.monotonic()
+        self.assertFalse(pr.mergetext.has_directive("\n" * 1_000_000))
+        self.assertTrue(pr.mergetext.has_directive("\n" * 1_000_000 + "skip-checks: true"))
+        self.assertLess(time.monotonic() - started, 2.0)
 
     def test_titles(self):
         for raw, clean in (("feat(api): x [y] ✨", "feat(api): x [y] ✨"),

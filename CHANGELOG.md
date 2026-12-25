@@ -12,7 +12,8 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 - **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
   characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
   which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a
-  workflow directive. Migration: none.
+  workflow directive and suggests `--method squash` (or `--method merge` for a long-lived branch); a commit message of
+  many blank lines no longer slows the directive check down. Migration: none.
 
 ## 0.15.0
 

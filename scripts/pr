@@ -60,7 +60,7 @@
                        how much of the repository a reviewing agent reads: `diff` (pr diff, pr files and the item's
                        criteria only) when the console's team config sets cost.reviewer_context: diff under api_key,
                        for the reviewer only; `repo` for QA and security always, and whenever in doubt
-  pr merge N --method squash|merge [--delete-branch] [--ci-only]
+  pr merge N --method squash|merge|rebase [--delete-branch] [--ci-only]
                        refuses unless the gate passes (the console's with `gate_source: console`), and unless the
                        base and head are still the ones it judged. `squash` for feature/fix/hotfix PRs, `merge` for the
                        stage cut, releases and back-merges (long-lived branches must keep shared history). The
@@ -494,14 +494,15 @@ def retarget_refusal(repo: str, n: int, judged_base: str, judged_head_sha: str) 
 
 
 def merge_text(repo: str, n: int, method: str, title: str, head_sha: str) -> dict:
-    """The commit text of the merge `PUT`. A rebase takes none: it lands the PR's own commits as they are worded, so
-    one whose last commit carries a workflow directive is refused."""
+    """The commit text of the merge `PUT`. A rebase takes none: it lands the PR's own commits as they are worded, and
+    GitHub reads a workflow directive from the last commit it pushes, so a PR whose last commit carries one is
+    refused."""
     if method != "rebase":
         return {"commit_title": mergetext.title(title, n), "commit_message": mergetext.MESSAGE}
     commit_info = gh.api(f"repos/{repo}/commits/{head_sha}")
     if mergetext.has_directive((commit_info.get("commit") or {}).get("message") or ""):
         raise ValueError(f"refusing to merge #{n}: its last commit's message carries a workflow directive, and a "
-                         "rebase lands it as it is: use --method squash")
+                         "rebase lands it as it is: use --method squash, or --method merge for a long-lived branch")
     return {}
 
 

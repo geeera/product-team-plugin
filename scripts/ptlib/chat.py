@@ -28,7 +28,10 @@ RECENT_JOBS = 50
 LIVE_JOBS_PAGE = 100
 
 # `@shared/contracts` chat-actions.ts and tracker/vocabulary.ts, checked here so a mistake costs no request.
-ACTION_KINDS = ("item.create", "item.edit", "item.plan", "comment.note")
+ITEM_ACTION_KINDS = ("item.create", "item.edit", "item.plan", "comment.note")
+# CHAT_RUN_KINDS: always a card the owner confirms; their binding is the team as the console answers it now.
+RUN_KINDS = ("run.start", "run.stop", "team.pause", "team.resume")
+ACTION_KINDS = ITEM_ACTION_KINDS + RUN_KINDS
 ITEM_KINDS = ("feature", "bug", "chore", "finding", "wow", "question")
 SEVERITIES = ("critical", "high", "medium", "low")
 QUEUE_MOVES = ("first", "up", "down")
@@ -36,6 +39,8 @@ TITLE_MAX = 256
 ITEM_BODY_MAX = 65_536
 NOTE_MAX = 65_536 - 96  # CHAT_NOTE_MAX_LENGTH: room for the console's `[PM chat · owner message <id>]` marker
 ACTION_MEMBERS = ("kind", "target", "binding", "text", "change", "authorisedBy", "reply")
+LIFTED_PAUSES = ("owner", "failure-streak", "other")  # CHAT_LIFTED_PAUSES
+_PAUSED_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,3})?Z\Z")
 
 
 def own_job_id() -> str:
@@ -75,6 +80,16 @@ def _message(row: Any) -> Dict[str, Any]:
         entry["card"] = {"id": card["id"], "kind": console.text_of(card, "kind"),
                          "state": console.text_of(card, "state"), "item": console.text_of(link, "itemKey"),
                          "expires_at": console.text_of(card, "expiresAt")}
+        if row["authorKind"] == "owner":
+            # The receipt of the owner's own command word: the console already did (or refused) it.
+            entry["card"]["owner_command"] = True
+        if card.get("liftedPause") in LIFTED_PAUSES:
+            entry["card"]["lifted_pause"] = card["liftedPause"]
+        if card.get("liftedWhileAccountStopped") is True:
+            entry["card"]["account_still_stopped"] = True
+    refused = row.get("commandRefused")
+    if isinstance(refused, dict) and refused.get("kind") in RUN_KINDS and isinstance(refused.get("reason"), str):
+        entry["command_refused"] = {"kind": refused["kind"], "reason": refused["reason"]}
     return entry
 
 
@@ -291,12 +306,68 @@ def check_action(action: Any) -> Dict[str, Any]:
             _one_of(change["move"], "change.move", QUEUE_MOVES)
         elif change["sprint"] is not None:
             _positive(change["sprint"], "change.sprint")
+    elif kind in RUN_KINDS:
+        _members(action["target"], "target", ())
+        for member in ("text", "change"):
+            if member in action:
+                raise _invalid(member, f"{kind} has no {member}")
+        _run_binding_shape(kind, action["binding"])
     else:  # comment.note
         _item_parts(action)
         if "change" in action:
             raise _invalid("change", "a note has no change")
         _text(_members(action.get("text"), "text", ("body",), ("body",))["body"], "text.body", NOTE_MAX)
     return action
+
+
+def _run_binding_shape(kind: str, binding: Any) -> None:
+    if kind in ("run.start", "run.stop"):
+        run = _members(binding, "binding", ("run",), ("run",))["run"]
+        if (run is not None) if kind == "run.start" else not console.is_ulid(run):
+            raise _invalid("binding", "a start binds the idle team (run null), a stop the run it stops")
+        return
+    paused_at = _members(binding, "binding", ("pausedAt",), ("pausedAt",))["pausedAt"]
+    if (paused_at is not None) if kind == "team.pause" else not (isinstance(paused_at, str)
+                                                                    and _PAUSED_AT.match(paused_at)):
+        raise _invalid("binding", "a pause binds the running team (pausedAt null), a resume the pause it lifts")
+
+
+def _refused(kind: str, reason: str) -> ConsoleError:
+    """The console's own refusal, judged here from what it answered a moment ago: nothing was sent."""
+    return ConsoleError(f"{kind}: {reason}", type="chat-command-refused", reason=reason)
+
+
+def team_binding(kind: str) -> Dict[str, Any]:
+    """The binding of a run kind, read from the console now; the PM never writes one. A start binds the idle team, a
+    stop the run that is on, a pause the running team; a resume the pause in force, which the console must tell this
+    job (`pausedAt` of `GET …/orchestration`), or no resume card is made."""
+    if kind == "team.pause":
+        return {"pausedAt": None}
+    try:
+        dto = console.orchestration()
+    except ConsoleError as exc:
+        if exc.type == console.NOT_CUT_OVER:
+            raise _refused(kind, "not-console-tracker") from None
+        raise
+    run, state = dto.get("runId"), dto.get("state")
+    if kind == "run.start":
+        if run is not None:
+            raise _refused(kind, "run-stopping" if state == "stopping" else "run-active")
+        return {"run": None}
+    if kind == "run.stop":
+        if run is None:
+            raise _refused(kind, "run-idle")
+        if state == "stopping":
+            raise _refused(kind, "run-stopping")
+        return {"run": run}
+    if "pausedAt" not in dto:
+        raise ConsoleError("the console does not tell this job when the pause began", type="chat-binding-unknown")
+    paused_at = dto["pausedAt"]
+    if paused_at is None:
+        raise _refused(kind, "team-not-paused")
+    if not isinstance(paused_at, str) or not _PAUSED_AT.match(paused_at):
+        raise ConsoleError("GET orchestration: pausedAt is not an instant", type="unexpected-answer")
+    return {"pausedAt": paused_at}
 
 
 def action_key(job: str, action: Dict[str, Any]) -> str:
@@ -324,6 +395,7 @@ FORM_NAMES = {
                   {"kind", "authorised-by", "item", "version", "reply"}),
     "comment.note": ({"kind", "authorised-by", "item", "version", "body", "reply"},
                      {"kind", "authorised-by", "item", "version", "body", "reply"}),
+    **{kind: ({"kind", "authorised-by", "reply"}, {"kind", "authorised-by", "reply"}) for kind in RUN_KINDS},
 }
 EDITED_NAMES = {"title", "body", "item-kind", "severity"}
 _FIELD_LINE = re.compile(r"([a-z][a-z-]*):(?: (.*))?\Z")
@@ -450,6 +522,9 @@ def action_of_form(values: Dict[str, str]) -> Dict[str, Any]:
         raise _invalid("sprint", "item.plan names exactly one of sprint: (a number, or none) and move: (first, up or "
                                  "down)")
     action: Dict[str, Any] = {"kind": kind, "authorisedBy": values["authorised-by"], "reply": values["reply"]}
+    if kind in RUN_KINDS:
+        action["target"] = {}  # the binding is read from the console by `act`, never written in the form
+        return action
     if kind == "item.create":
         action["target"], action["binding"] = {}, {}
     else:
@@ -478,6 +553,8 @@ def act(raw: str) -> Dict[str, Any]:
     not sent). `reply_sent` says whether the reply went into the thread with it."""
     refuse_marker(raw, "action")
     parsed = action_of_form(parse_form(raw))
+    if parsed["kind"] in RUN_KINDS:
+        parsed["binding"] = team_binding(parsed["kind"])
     try:
         action = check_action(parsed)
     except ConsoleError as exc:
@@ -539,8 +616,9 @@ JOB_GONE_SLUGS = ("job-finished", "chat-reply-cap", "job-token-invalid", "job-le
 UNKNOWN_OUTCOME = ("timeout", "unreachable", "unexpected-answer", "not-json", "answer-too-large", "http-error")
 ACT_REFUSALS = {
     "chat-key-reused": "this job already sent a different action under the same key (chat-key-reused)",
-    "chat-action-stale": ("the task changed since you read it (chat-action-stale). If it still fits what the owner "
-                          "asked, `B show` it and send once more with the new version"),
+    "chat-action-stale": ("what the action was bound to changed since it was read (chat-action-stale). If it still "
+                          "fits what the owner asked: for a task, `B show` it and send once more with the new "
+                          "version; for the team, send the same command once more, which reads the team again"),
     "chat-action-conflict": ("another write changed the same task at once (chat-action-conflict). The same command "
                              "may be sent once more"),
     "chat-action-role": "only the pm writes chat actions; this job is another role (chat-action-role)",
@@ -556,6 +634,41 @@ ACT_REFUSALS = {
     "csrf": "the console refused the request's form (csrf)",
     "unsupported-media-type": "the console refused the request's form (unsupported-media-type)",
 }
+
+
+# `chat-command-refused` reasons (CHAT_COMMAND_REFUSALS), in plain words with what the owner does instead. The
+# console's names of its sections and buttons are quoted as it shows them.
+COMMAND_REFUSALS = {
+    "start-off": "starting the team from the chat is switched off on this console: the owner starts it with the "
+                 "«Запустить команду» button on «Доска»",
+    "not-console-tracker": "only a project on the console's own task list is run from the chat: here the owner uses "
+                           "the console's buttons — «Доска» → «Запустить команду» or «Остановить», «Действия» → "
+                           "«Приостановить» or «Возобновить»",
+    "team-paused": "the team is paused: it can start only after the pause is lifted, which the owner does by writing "
+                   "«продолжай»",
+    "run-active": "the team is already working",
+    "run-stopping": "the team is already stopping after its current step; it can be started again once it stopped",
+    "run-idle": "the team is not working, so there is nothing to stop",
+    "team-already-paused": "the team is already paused",
+    "team-not-paused": "the team is not paused, so there is nothing to lift",
+    "no-runner": "no runner serves this project yet: the owner connects one in «Настройки» → «Раннеры»",
+    "runner-offline": "the project's runner is not online or is paused now: the owner starts it and asks again",
+    "access-source-hosted": "this project works on a Claude subscription and cannot run on GitHub Actions: the owner "
+                            "checks «Настройки» → «Проекты» → the project → «Команда» → «Как команда обращается к "
+                            "Claude»",
+    "job-exists": "the team was already started another way and is still working; wait until it finishes",
+    "budget-stop": "the month's budget stopped the team, and only the console lifts that: the owner does it on "
+                   "«Доска» or in «Ждут вас»",
+    "pause-changed": "the pause is no longer the one that was read, so nothing was lifted: the owner looks at why the "
+                     "team is paused and writes «продолжай» again",
+    "account-stopped": "all work of the account is stopped, and only the console resumes it",
+}
+
+
+def command_refusal(reason: Optional[str]) -> str:
+    words = COMMAND_REFUSALS.get(reason or "")
+    return (f"{words} (chat-command-refused, {reason})" if words
+            else f"the console did not do it (chat-command-refused, {reason or 'no reason given'})")
 
 
 def act_refusal(exc: ConsoleError) -> str:
@@ -583,6 +696,11 @@ def act_refusal(exc: ConsoleError) -> str:
         why = f"{what} (item-invalid, {field}): {form_words(exc.detail or '')}"
     elif slug == "chat-action-unauthorised":
         why = _unauthorised(exc.reason)
+    elif slug == "chat-command-refused":
+        why = command_refusal(exc.reason)
+    elif slug == "chat-binding-unknown":
+        why = ("the console does not tell this job when the team's pause began, so no resume card can be made "
+               "(chat-binding-unknown): tell the owner that writing «продолжай» lifts the pause")
     elif slug == "chat-action-cap":
         who = "this owner message" if exc.cap == "message" else "this job"
         why = f"{who} has used its actions (chat-action-cap); the owner can ask again in a new message"
@@ -621,10 +739,18 @@ def _pull_requests() -> Dict[str, Any]:
             "more": dto.get("next") is not None}
 
 
+TEAM_PAUSERS = ("owner", "system:budget", "system:failure-streak", "other")  # CHAT_TEAM_PAUSERS
+
+
 def _run() -> Dict[str, Any]:
     dto = console.orchestration()
-    return {"state": dto["state"], "steps": dto["steps"], "wait_reason": console.text_of(dto, "waitReason"),
-            "children": {k: dto["children"][k] for k in ("queued", "running", "finished", "failed")}}
+    run = {"state": dto["state"], "steps": dto["steps"], "wait_reason": console.text_of(dto, "waitReason"),
+           "children": {k: dto["children"][k] for k in ("queued", "running", "finished", "failed")}}
+    # Who paused the team, where the console tells a job (the same read `chat act` binds a resume to); else absent,
+    # and the PM does not guess the cause.
+    if dto.get("pausedBy") in TEAM_PAUSERS:
+        run["paused_by"] = dto["pausedBy"]
+    return run
 
 
 def _needs_you() -> Dict[str, Any]:

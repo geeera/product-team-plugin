@@ -1,0 +1,34 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/actions",
+    "body": {
+      "kind": "run.start",
+      "target": {},
+      "binding": {
+        "run": null
+      },
+      "authorisedBy": "{message}",
+      "clientKey": "action-0001",
+      "reply": "Shall I start the team?"
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/chat-command-refused",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "Starting a run from the chat is switched off on this console; nothing was written",
+      "reason": "start-off"
+    }
+  }
+}

@@ -17,7 +17,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
     evidence; a QA verdict says so.
   - `task` runs the contract commands through `npx --no-install nx`, installs with `npm ci`, and ends `blocked`
     when the change needs a new dependency. Write creates folders and `git rm` removes files.
-    A rework reads its blockers with `pr reviews`.
+    A rework reads its blockers with `pr reviews`, which in a `task` job prints only the newest verdict of each role
+    by the project's reviewing identity, on a pull request linked to the job's item. Migration: a project whose
+    reworks run as console jobs lists its review app in `team.reviewer_logins`.
   - The role agents the jobs follow (`qa`, `reviewer`, `security`, `fullstack-dev*`) say that in a console job the
     job skill decides what runs; outside a job they apply as written.
 - **Design temp files (team-console#1567).** In a console job the temp folder may be reached through a link. The

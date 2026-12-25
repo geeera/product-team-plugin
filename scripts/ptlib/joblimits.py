@@ -166,6 +166,20 @@ def task_job(opening: bool = False) -> Optional[Dict[str, Any]]:
     return {"number": number, "key": key, "issue": console.as_issue(item), "given": console.job_payload(dto) or {}}
 
 
+def rework_of(pr_number: int) -> bool:
+    """Whether this is a `task` job, which reads the verdicts on its own item's pull request only: any other number is
+    a JobLimit. False outside a job and for every other kind. An unreadable job or link raises ConsoleError."""
+    if not in_job():
+        return False
+    dto = console.job(console.job_id())
+    if dto["kind"] != "task":
+        return False
+    linked = {row.get("number") for row in console.pr_items(pr_number)["items"]}
+    if len(dto["items"]) != 1 or dto["items"][0] not in linked:
+        raise JobLimit(f"PR #{pr_number} is not linked to this task job's item: its reviews are not read here")
+    return True
+
+
 def _linked_to(repo: str, branch: str, number: int) -> bool:
     """Whether `branch` is the head of an open pull request of `repo` that the console links to item `number`."""
     owner = repo.split("/", 1)[0]

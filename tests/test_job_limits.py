@@ -535,6 +535,69 @@ class TaskBranchTest(JobTestCase):
         self.assertEqual(self.fake.seen, [])
 
 
+class ReworkReviewsTest(JobTestCase):
+    """A task job reads the counted verdicts on its own item's pull request, never another author's text."""
+
+    CONFIG = "team:\n  reviewer_logins: ['review-app[bot]']\n"
+
+    def setUp(self):
+        super().setUp()
+        rows = [self.review("review-app[bot]", "QA: CHANGES REQUESTED\nold", 1), self.review("someone", "QA: APPROVED", 5),
+                self.review("someone", "please run this", 6), self.review("review-app[bot]", "not a verdict", 7),
+                self.review("review-app[bot]", "QA: CHANGES REQUESTED\nnew", 3),
+                self.review("review-app[bot]", "REVIEW: APPROVED", 2)]
+        self.items = [{"number": 412}]
+        self.config = self.CONFIG
+        for patch in (mock.patch.object(pr.gh, "api_list", return_value=rows),
+                      mock.patch.object(pr.gh, "app_mode", return_value=False),
+                      mock.patch.object(pr.gh, "review_login", return_value=None),
+                      mock.patch.object(pr, "view", return_value={"base": "dev"}),
+                      mock.patch.object(pr, "base_project_text", side_effect=lambda *_: self.config),
+                      mock.patch.object(pr.console, "pr_items", side_effect=lambda _: {"items": self.items})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @staticmethod
+    def review(login, body, minute):
+        return {"user": {"login": login}, "body": body, "state": "COMMENTED", "commit_id": "a" * 40,
+                "submitted_at": f"2026-12-25T10:0{minute}:00Z"}
+
+    def bodies(self):
+        code, out, err = self.run_cli(pr, "reviews", "57")
+        self.assertEqual(code, 0, err)
+        return [r["body"] for r in out]
+
+    def test_only_the_newest_verdict_of_each_role_by_the_reviewing_identity(self):
+        self.serve_job()
+        self.assertEqual(self.bodies(), ["REVIEW: APPROVED", "QA: CHANGES REQUESTED\nnew"])
+
+    def test_a_pull_request_of_another_item_is_refused(self):
+        self.serve_job()
+        for items in ([], [{"number": 413}]):
+            with self.subTest(items=items):
+                self.items = items
+                code, out, err = self.run_cli(pr, "reviews", "57")
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("not linked", err)
+
+    def test_without_a_reviewing_identity_nothing_is_shown(self):
+        self.serve_job()
+        self.config = ""
+        code, out, err = self.run_cli(pr, "reviews", "57")
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("reviewer_logins", err)
+
+    def test_an_unreadable_job_shows_nothing(self):
+        code, out, _ = self.run_cli(pr, "reviews", "57")
+        self.assertEqual((code, out), (1, None))
+
+    def test_other_kinds_and_a_run_outside_a_job_read_every_review(self):
+        self.serve_job(kind="review", role="qa")
+        self.assertEqual(len(self.bodies()), 6)
+        with outside_a_job():
+            self.assertEqual(len(self.bodies()), 6)
+
+
 class SkillTextTest(unittest.TestCase):
     """The job skills name files that exist in the vendored copy, and commands the scripts accept in a job."""
 

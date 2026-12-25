@@ -14,7 +14,9 @@
                        job's target and role (`JobDto.review`), the runner signs it (`/ops/sign-verdict` on
                        TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`), then the GitHub review is
                        posted; a refusal of either posts nothing anywhere
-  pr reviews N         review bodies, oldest first
+  pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
+                       verdict of each role by the project's reviewing identity, on a PR linked to the job's item;
+                       refused when no reviewing identity is configured
   pr update-branch N   merge the base into the PR branch on GitHub (no force-push); fails on conflicts
   pr files N           changed paths
   pr security-check N  does this PR need a security review? reasons from the paths (the built-in rules plus the
@@ -627,6 +629,25 @@ def gate(repo: str, n: int) -> dict:
     return result
 
 
+def reviews_shown(repo: str, n: int) -> list:
+    """The reviews `pr reviews` prints: all of them, but in a console `task` job only the newest verdict per role by
+    the reviewing identity the gate counts, because anyone may review a public repository's pull request."""
+    try:
+        rework = joblimits.rework_of(n)
+    except console.ConsoleError as exc:
+        sys.exit(f"the console could not be read for this job ({_cause(exc)}): no review is shown")
+    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+    if not rework:
+        return reviews
+    config = base_project_text(repo, view(repo, n)["base"])
+    team_login = gh.token_login() if gh.app_mode() else None
+    logins, _ = review.allowed_reviewers(project.reviewer_logins_from_text(config), gh.review_login(), team_login)
+    if not logins:
+        raise ValueError("pr reviews: no reviewing identity is configured (team.reviewer_logins of project.yml on the "
+                         "base branch): a task job shows no review")
+    return sorted(review.counted_reviews(reviews, logins).values(), key=lambda r: r.get("submitted_at") or "")
+
+
 def follow_ups(repo: str, n: int) -> dict:
     """The follow-ups the step may file for PR n: only from the verdicts the GitHub-era gate counts
     (review.follow_ups). GitHub reviews carry them whichever gate decides: both channels are posted until Phase 6."""
@@ -1069,7 +1090,7 @@ def main() -> None:
         elif args.cmd == "reviews":
             out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"),
                   "commit_id": r.get("commit_id"), "body": r.get("body") or ""}
-                 for r in gh.api_list(f"repos/{repo}/pulls/{args.number}/reviews?per_page=100")])
+                 for r in reviews_shown(repo, args.number)])
         elif args.cmd == "follow-ups":
             out(follow_ups(repo, args.number))
         elif args.cmd == "update-branch":

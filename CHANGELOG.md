@@ -6,6 +6,9 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Developers tell the owner what changes for them (team-console#1556).** Every PR body ends with a `## For the owner`
+  section: at most 5 short plain sentences in the owner's language, or that nothing visible changes. The console's PR
+  page will show it as the author's words; the gate and the verdicts never read it. Migration: none.
 - **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
   characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
   which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a

@@ -6,6 +6,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.15.0
+
+The PM's chat actions work with the current Claude CLI, and the scripts take less inside a console job
+(team-console#1553, team-console#1567). One breaking script contract, `chat act`, needs no migration.
+
 - **Breaking (script contract): `chat act` reads a plain form, not JSON (team-console#1600).** Under the chat turn's
   launch flags the Claude CLI (2.1.325, 2.1.326) refuses a quoted here-document with a straight quote or apostrophe
   inside curly braces, so every JSON action was refused before it reached the script. `chat act --body-file -` now

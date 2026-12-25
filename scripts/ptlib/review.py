@@ -413,8 +413,8 @@ def gate(reviews: List[dict], head_sha: str, security_required: bool, reviewers:
             missing.append(f"{role}: approved an older commit")
     result = {"required": required, "verdicts": verdicts, "missing": missing, "passed": not missing}
     if unchecked is not None:
-        result["unchecked_reviews"] = {"error": str(failed)[:200] if failed else None,
-                                       "reviews": [] if failed else (unchecked.get("untrusted") or [])[-UNCHECKED_SHOWN:]}
+        shown = [] if failed else (unchecked.get("untrusted") or [])[-UNCHECKED_SHOWN:]
+        result["unchecked_reviews"] = {"error": str(failed)[:200] if failed else None, "reviews": shown}
     return result
 
 

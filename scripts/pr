@@ -506,39 +506,56 @@ def merge_text(repo: str, n: int, method: str, title: str, head_sha: str) -> dic
     return {}
 
 
+def checked_reviews(repo: str, n: int, logins: List[str]) -> tuple:
+    """(reviews, screen): the REST list of PR n's reviews, then (only when a counted reviewer submitted one) their
+    edit history through GraphQL, read second so an edit made in between is caught. A verdict counts only as it was
+    posted; screen is provenance.screen_reviews, its `error` set when the history could not be read."""
+    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
+    allowed = {login.lower() for login in logins}
+    if not any(r.get("state", "COMMENTED") != "PENDING"
+               and (not allowed or provenance.author_of(r).lower() in allowed) for r in reviews):
+        return reviews, {"untrusted": []}  # no verdict to check: no GraphQL call
+    return reviews, provenance.screen_reviews(reviews, provenance.review_edits(repo, n), logins)
+
+
 def github_gate(repo: str, n: int) -> dict:
     """The GitHub-era gate: verdicts read from GitHub reviews. Inside a console job the policy is the console's
     `gates`, read first and failing closed (ADR 0009 T10). Outside a job it depends on `tracker:` in project.yml on
     the PR's base branch: `console` refuses to judge (team-console#683), absent or `github` is the 0.11 gate on the
     base branch's `review:` block."""
+    return _github_gate(repo, n)[0]
+
+
+def _github_gate(repo: str, n: int) -> tuple:
+    """github_gate, with the reviews it judged and their screen ([], None when it refused to judge)."""
     team = None
     if teamconfig.in_job():
         try:
             team = teamconfig.load()
             policy = teamconfig.review_policy(team)
         except (console.ConsoleError, teamconfig.TeamConfigInvalid) as exc:
-            return refused(teamconfig.refusal(exc, "pr gate"))
+            return refused(teamconfig.refusal(exc, "pr gate")), [], None
     info = view(repo, n)
     try:
         # The base branch, never the PR head or the working tree: a PR cannot switch its own gate's source.
         config = base_project_text(repo, info["base"])
         if team is None:
             if project.tracker_from_text(config) == "console":
-                return refused(teamconfig.OUTSIDE_JOB.format(what="pr gate"))
+                return refused(teamconfig.OUTSIDE_JOB.format(what="pr gate")), [], None
             policy = project.review_policy_from_text(config)
     except ValueError as exc:
-        return refused(str(exc))
+        return refused(str(exc)), [], None
     paths = changed_files(repo, n)
     reasons = security_check(repo, n, paths, config)
-    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
     team_login = gh.token_login() if gh.app_mode() else None
     try:
         logins, warning = review.allowed_reviewers(project.reviewer_logins_from_text(config), gh.review_login(),
                                                    team_login)
         roles, why = review.required_verdicts(policy, paths, reasons)
     except ValueError as exc:
-        return refused(str(exc))
-    result = review.gate(reviews, info["head_sha"], bool(reasons), logins, roles)
+        return refused(str(exc)), [], None
+    reviews, screen = checked_reviews(repo, n, logins)
+    result = review.gate(reviews, info["head_sha"], bool(reasons), logins, roles, screen)
     result["why"] = why
     result["base"], result["head_sha"] = info["base"], info["head_sha"]
     if team is None:
@@ -560,7 +577,7 @@ def github_gate(repo: str, n: int) -> dict:
     if result["ci"]["state"] != "pass":
         result["missing"].insert(0, f"CI: {result['ci']['state']}")
         result["passed"] = False
-    return result
+    return result, reviews, screen
 
 
 # What the shadow compare judges: the outcome and its inputs, never texts (`missing`, `why`) or the times a verdict
@@ -631,12 +648,12 @@ def gate(repo: str, n: int) -> dict:
 def follow_ups(repo: str, n: int) -> dict:
     """The follow-ups the step may file for PR n: only from the verdicts the GitHub-era gate counts
     (review.follow_ups). GitHub reviews carry them whichever gate decides: both channels are posted until Phase 6."""
-    result = github_gate(repo, n)
+    result, reviews, screen = _github_gate(repo, n)
     if "head_sha" not in result:
         sys.exit(f"pr follow-ups: the gate could not judge #{n}: " + "; ".join(result["missing"]))
-    reviews = gh.api_list(f"repos/{repo}/pulls/{n}/reviews?per_page=100")
-    return dict(review.follow_ups(reviews, result["head_sha"], result.get("reviewers") or [], result["required"]),
-                pr=n)
+    # The same reviews and screen the gate judged: a second read could see a different list.
+    return dict(review.follow_ups(reviews, result["head_sha"], result.get("reviewers") or [], result["required"],
+                                  screen), pr=n)
 
 
 VERDICT_ROLES = {"QA": "qa", "REVIEW": "reviewer", "SECURITY": "security"}

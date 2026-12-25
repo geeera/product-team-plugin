@@ -130,6 +130,143 @@ def _fetch(repo: str, number: int, with_full_id: bool) -> dict:
     return {"issue": issue_record, "comments": comments}
 
 
+# Pull request reviews: whether each was edited since it was posted. The gate reads a review's verdict from its REST
+# body, and a verdict counts only as it was posted, so it needs no text here, only the edit marks.
+_REVIEWS = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviews(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { %(ids)s url state submittedAt author %(actor)s lastEditedAt includesCreatedEdit
+                userContentEdits { totalCount } }
+      }
+    }
+  }
+}
+"""
+
+
+def _review_query(with_full_id: bool) -> str:
+    return _REVIEWS % {"ids": "fullDatabaseId" if with_full_id else "", "actor": _ACTOR}
+
+
+def _review_record(node: dict) -> dict:
+    edits = (node.get("userContentEdits") or {}).get("totalCount")
+    return {
+        "author": _login(node.get("author")),
+        "state": node.get("state"),
+        "submitted_at": node.get("submittedAt"),
+        # Any one of the three marks is an edit; a record that cannot say (no count) is taken as edited.
+        "edited": bool(node.get("lastEditedAt")) or bool(node.get("includesCreatedEdit")) or edits != 0,
+    }
+
+
+def review_edits(repo: str, number: int) -> dict:
+    """Whether each review of pull request `number` was ever edited: {"reviews": {id or url: record}}, one query per
+    100 reviews. Read it after the REST list of reviews, so an edit made in between shows here.
+
+    Never raises for GitHub failures (gh.GraphqlUnavailable included): {"error": why} instead, and then no review can
+    be checked (`screen_reviews`).
+    """
+    try:
+        return _review_edits(repo, number, with_full_id=True)
+    except gh.GhError as exc:
+        if "fullDatabaseId" not in str(exc):
+            return {"error": str(exc)}
+    try:
+        return _review_edits(repo, number, with_full_id=False)
+    except gh.GhError as exc:
+        return {"error": str(exc)}
+
+
+def _review_edits(repo: str, number: int, with_full_id: bool) -> dict:
+    owner, _, name = repo.partition("/")
+    reviews: Dict[str, dict] = {}
+    unmatched: List[dict] = []
+    after: Optional[str] = None
+    query = _review_query(with_full_id)
+    while True:
+        data = gh.graphql(query, {"owner": owner, "name": name, "number": number, "after": after})
+        pull = ((data or {}).get("repository") or {}).get("pullRequest")
+        if not pull:
+            return {"error": f"GitHub returned no pull request #{number}"}
+        page = pull.get("reviews") or {}
+        for node in page.get("nodes") or []:
+            record = _review_record(node or {})
+            keys = [str(k) for k in ((node or {}).get("fullDatabaseId"), (node or {}).get("url")) if k]
+            for key in keys:
+                reviews[key] = record
+            if not keys:
+                unmatched.append(record)
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            break
+        after = info.get("endCursor")
+        if not after:
+            return {"error": f"pull request #{number}: the reviews have a next page but no cursor"}
+    return {"reviews": reviews, "unmatched": unmatched}
+
+
+def review_record(history: Optional[dict], item: dict) -> Optional[dict]:
+    """The `review_edits` record of a REST review: by its id, else by its URL; None when there is none."""
+    known = (history or {}).get("reviews") or {}
+    for key in (item.get("id"), item.get("html_url")):
+        if key is not None and str(key) in known:
+            return known[str(key)]
+    return None
+
+
+def screen_reviews(reviews: Iterable[dict], history: Optional[dict], reviewers: Iterable[str]) -> dict:
+    """The submitted reviews of counted reviewers that are not as they were posted: {"error": why} when none can be
+    checked (no history read, or it failed), else {"untrusted": [{id, author, at, reason}, …]}, oldest first.
+
+    reviewers: the logins the gate counts; empty counts everyone. Anyone else's reviews are ignored, edited or not.
+    A review is untrusted when it was edited by anyone (its author too), when the history has no record of it, or when
+    the two reads disagree on its author. A review the history lists but REST did not (posted between the two reads,
+    or a page that moved) counts the same way when it is edited, so no read is the lenient one. Pending reviews are
+    not submitted and are skipped; dismissed ones were, and are screened like the rest.
+    """
+    if history is None or history.get("error"):
+        return {"error": (history or {}).get("error") or "the edit history of the reviews was not read"}
+    allowed = {r.lower() for r in reviewers if r}
+
+    def counted(login: Optional[str]) -> bool:
+        return not allowed or (login or "").lower() in allowed
+
+    untrusted: List[dict] = []
+    seen = set()
+    for item in reviews:
+        if item.get("state", "COMMENTED") == "PENDING" or not counted(author_of(item)):
+            continue
+        record = review_record(history, item)
+        if record is not None:
+            seen.add(id(record))
+        if record is None:
+            reason = "GitHub returned no edit record for it"
+        elif record["edited"]:
+            reason = "it was edited after it was posted"
+        elif record.get("author") and record["author"].lower() != author_of(item).lower():
+            reason = f"GitHub names two authors for it ({author_of(item)}, {record['author']})"
+        else:
+            continue
+        untrusted.append({"id": item.get("id"), "author": author_of(item), "at": item.get("submitted_at"),
+                          "reason": reason})
+    extra = [r for r in history.get("unmatched") or []] + \
+        [r for r in ((history.get("reviews") or {}).values()) if id(r) not in seen]
+    listed = set()
+    for record in extra:
+        if id(record) in listed:
+            continue
+        listed.add(id(record))
+        if record.get("state") == "PENDING" or not record["edited"] or not counted(record.get("author")):
+            continue
+        untrusted.append({"id": None, "author": record.get("author") or "", "at": record.get("submitted_at"),
+                          "reason": "it was edited after it was posted (listed by GraphQL only)"})
+    untrusted.sort(key=lambda u: (u["at"] or "\uffff", u["id"] or 0))
+    return {"untrusted": untrusted}
+
+
 _DELETIONS = """
 query($owner: String!, $name: String!, $number: Int!, $after: String) {
   repository(owner: $owner, name: $name) {

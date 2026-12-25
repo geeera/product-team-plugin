@@ -423,7 +423,8 @@ class MergeTest(SocketJobTestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(out["merged"], True)
         self.assertEqual([c.args for c in puts], [(f"repos/{REPO}/pulls/57/merge", "PUT",
-                                                   {"merge_method": "squash", "sha": HEAD_57})])
+                                                   {"merge_method": "squash", "sha": HEAD_57,
+                                                    "commit_title": "Pull request (#57)", "commit_message": pr.mergetext.MESSAGE})])
 
     def test_the_base_and_head_the_console_judged_are_pinned(self):
         for moved, words in (({"base": "main"}, "the base changed from 'dev' to 'main'"),

@@ -14,6 +14,16 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   what to do next in the script's own words and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
   copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
   **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
+- **`pr merge` writes the commit it lands.** The title is the PR's title cleaned to one line of at most 200
+  characters plus `(#N)`, without workflow directives; the message is a fixed line instead of the PR's commit list,
+  which stays on the pull request. `--method rebase` takes no text, so it refuses a PR whose last commit carries a
+  workflow directive. Migration: none.
+
+## 0.15.0
+
+The PM's chat actions work with the current Claude CLI, and the scripts take less inside a console job
+(team-console#1553, team-console#1567). One breaking script contract, `chat act`, needs no migration.
+
 - **Breaking (script contract): `chat act` reads a plain form, not JSON (team-console#1600).** Under the chat turn's
   launch flags the Claude CLI (2.1.325, 2.1.326) refuses a quoted here-document with a straight quote or apostrophe
   inside curly braces, so every JSON action was refused before it reached the script. `chat act --body-file -` now

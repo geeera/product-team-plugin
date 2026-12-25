@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -57,6 +58,47 @@ class MergeMethodTest(unittest.TestCase):
             pr.main()
 
 
+def review_node(row, edited=False):
+    """A review as GitHub's GraphQL lists it, for the REST row `row`."""
+    login = ((row.get("user") or {}).get("login")) or None
+    author = None if login is None else ({"__typename": "Bot", "login": login[:-5]} if login.endswith("[bot]")
+                                         else {"__typename": "User", "login": login})
+    return {"fullDatabaseId": str(row["id"]), "url": f"https://github.com/o/r/pull/5#pullrequestreview-{row['id']}",
+            "state": row.get("state", "COMMENTED"), "submittedAt": row.get("submitted_at"), "author": author,
+            "lastEditedAt": "2026-12-25T12:00:00Z" if edited else None, "includesCreatedEdit": edited,
+            "userContentEdits": {"totalCount": 2 if edited else 0}}
+
+
+def reviews_page(nodes, has_next=False, cursor=None):
+    return {"repository": {"pullRequest": {"reviews": {"pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
+                                                       "nodes": nodes}}}}
+
+
+@contextlib.contextmanager
+def reviews_as_posted(edited=(), unavailable=None):
+    """Enter after `gh.api_list` is mocked: the review rows it lists get the ids REST always gives them, and
+    `gh.graphql` answers the review edit-history read for the same rows, each unedited unless its body is in
+    `edited`. unavailable: a GhError the GraphQL read raises instead. Yields the graphql mock."""
+    listed = pr.gh.api_list
+
+    def with_ids(path):
+        rows = listed(path)
+        if "/reviews" not in path:
+            return rows
+        return [dict(r, id=r.get("id", 70_000 + i)) for i, r in enumerate(rows)]
+
+    def graphql(query, variables):
+        assert "reviews(first: 100" in query, query
+        if unavailable is not None:
+            raise unavailable
+        rows = with_ids(f"repos/o/r/pulls/{variables['number']}/reviews?per_page=100")
+        return reviews_page([review_node(r, r.get("body") in edited) for r in rows])
+
+    with mock.patch.object(pr.gh, "api_list", side_effect=with_ids), \
+            mock.patch.object(pr.gh, "graphql", side_effect=graphql) as called:
+        yield called
+
+
 def verdict(body, login, sha="head1"):
     return {"body": body, "commit_id": sha, "submitted_at": "2026-09-29T10:00:00Z", "user": {"login": login}}
 
@@ -94,7 +136,8 @@ def run_gate(reviews, config="", files=("apps/web/page.tsx",), security=(), revi
          mock.patch.object(pr.gh, "review_login", return_value=review_bot), \
          mock.patch.object(pr.gh, "app_mode", return_value=team_bot is not None), \
          mock.patch.object(pr.gh, "token_login", return_value=team_bot), \
-         mock.patch.object(pr.gh, "acts_as_owner", return_value=same_account):
+         mock.patch.object(pr.gh, "acts_as_owner", return_value=same_account), \
+         reviews_as_posted():
         result = pr.gate("o/r", 5)
     base.assert_called_once_with("o/r", "dev")
     if not job:
@@ -404,7 +447,8 @@ class LocalGateTest(unittest.TestCase):
              mock.patch.object(pr.gh, "review_login", return_value=None), \
              mock.patch.object(pr.gh, "app_mode", return_value=False), \
              mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
-             mock.patch.object(pr.teamconfig, "load") as loaded:
+             mock.patch.object(pr.teamconfig, "load") as loaded, \
+             reviews_as_posted():
             result = pr.gate("o/r", 5)
         loaded.assert_not_called()
         self.assertTrue(raw.call_args[0][0].endswith("?ref=refs/heads/dev"))
@@ -440,7 +484,8 @@ class TrackerModeTest(unittest.TestCase):
              mock.patch.object(pr.gh, "review_login", return_value=None), \
              mock.patch.object(pr.gh, "app_mode", return_value=False), \
              mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
-             mock.patch.object(pr.teamconfig, "load") as loaded:
+             mock.patch.object(pr.teamconfig, "load") as loaded, \
+             reviews_as_posted():
             result = pr.gate("o/r", 5)
         loaded.assert_not_called()  # no TC_* here (tests/_isolation.py): the console is never asked
         self.assertEqual([c.args[0].rsplit("ref=", 1)[1] for c in raw.call_args_list], ["refs/heads/dev"])
@@ -474,6 +519,7 @@ class TrackerModeTest(unittest.TestCase):
              mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
              mock.patch.object(pr.gh, "api", return_value={"merged": True, "sha": "m1"}) as api, \
              mock.patch.object(sys, "argv", ["pr", "merge", "5", "--method", "squash"]), \
+             reviews_as_posted(), \
              contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()
         self.assertEqual(json.loads(stdout.getvalue()), {"merged": True, "sha": "m1", "branch_deleted": False})
@@ -624,6 +670,20 @@ class MergeTextTest(unittest.TestCase):
             sent, refusal = self.merge("t", "rebase", message)
             self.assertEqual(sent, [])
             self.assertIn("workflow directive", refusal)
+            self.assertIn("--method squash", refusal)
+            self.assertIn("--method merge", refusal)
+
+    def test_the_trailer_is_found_on_its_own_line_in_any_case_and_spacing(self):
+        for message in ("fix\n\nskip-checks: true", "fix\n\n  Skip-Checks :\ttrue \r\n", "SKIP-CHECKS:TRUE"):
+            self.assertTrue(pr.mergetext.has_directive(message), message)
+        for message in ("fix\nskip-checks:\ntrue", "skip-checks: true, really", "no skip-checks: true"):
+            self.assertFalse(pr.mergetext.has_directive(message), message)
+
+    def test_a_message_of_a_million_newlines_is_checked_in_linear_time(self):
+        started = time.monotonic()
+        self.assertFalse(pr.mergetext.has_directive("\n" * 1_000_000))
+        self.assertTrue(pr.mergetext.has_directive("\n" * 1_000_000 + "skip-checks: true"))
+        self.assertLess(time.monotonic() - started, 2.0)
 
     def test_titles(self):
         for raw, clean in (("feat(api): x [y] ✨", "feat(api): x [y] ✨"),

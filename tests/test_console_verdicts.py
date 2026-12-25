@@ -7,10 +7,12 @@ try:  # first: no test may read real credentials or run `gh auth token` (tests/_
     from . import _isolation  # noqa: F401
     from .test_console import RunnerSocketTest, fixture, problem, stand_in
     from .test_console_reads import P, ScriptTestCase, load
+    from .test_pr import reviews_as_posted
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
     from test_console import RunnerSocketTest, fixture, problem, stand_in
     from test_console_reads import P, ScriptTestCase, load
+    from test_pr import reviews_as_posted
 import contextlib
 import copy
 import hashlib
@@ -262,7 +264,8 @@ def github(reviews, head=HEAD_57, base="dev", files=("apps/web/page.ts",), ci_st
             mock.patch.object(pr.gh, "review_login", return_value=None), \
             mock.patch.object(pr.gh, "app_mode", return_value=False), \
             mock.patch.object(pr.gh, "acts_as_owner", return_value=False), \
-            mock.patch.object(pr.gh, "api", return_value={"merged": True, "sha": "m1"}) as api:
+            mock.patch.object(pr.gh, "api", return_value={"merged": True, "sha": "m1"}) as api, \
+            reviews_as_posted():
         yield {"view": view, "reviews": listed, "api": api}
 
 

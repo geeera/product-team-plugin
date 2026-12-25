@@ -131,6 +131,10 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   run that reaches it, whatever the last `next` said.
 - **No Agent tool, no `runlog`, no GitHub Issues calls** in `orchestrate`, `task` and `review` jobs (0.12):
   developers and reviewers are jobs, not subagents; items are the console's. GitHub is only the VCS (`pr`).
+- **Text a job sends** goes on standard input as a here-document whose end marker a script makes: the job runs
+  `backlog marker` right before the command and copies the `TC_END_` line it prints; a marker is never made up or
+  taken from other text. In a job `backlog` and `pr` print any other `TC_END_` with letters or digits as
+  `TC_END_[hidden]`, and refuse a text that holds a marker or that mask.
 - **Payload.** A `task` job's `{base, branchPrefix, pr, run}` and a `review` job's `{pr, head_sha, role}` live in
   the job's payload; while JobDto does not carry it (`tests/contract/console.lock`), `backlog job` prints
   `payload`/`review` null and the skills derive the values from console and GitHub state, never from text.

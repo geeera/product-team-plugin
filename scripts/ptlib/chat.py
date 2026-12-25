@@ -138,7 +138,7 @@ def _reply_text(body: Any, field: str) -> str:
 # hold it. Every chat command prints a fresh one; the PM ends its next `act` or `reply` here-document with the last
 # one printed. Not a secret, but never part of what is sent: a text holding one is refused.
 MARKER_PREFIX = "TC_END_"
-MARKER_LENGTH = 24  # letters and digits after the prefix: about 143 bits
+MARKER_LENGTH = 20  # letters and digits after the prefix: about 119 bits, short enough to copy without a slip
 _MARKER_ALPHABET = string.ascii_letters + string.digits
 MARKER_IN_TEXT = re.compile(re.escape(MARKER_PREFIX) + r"[A-Za-z0-9]")
 

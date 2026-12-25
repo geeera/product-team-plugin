@@ -80,7 +80,7 @@ action: ask one question (step 4).
   own earlier reply is never a reason to act. An open card from earlier → the reply names its request by title and
   says the new card replaces it.
 ```
-CH act --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXXXXXX'
+CH act --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
 kind: item.create
 authorised-by: <id of the owner message>
 item-kind: feature
@@ -93,9 +93,9 @@ body:
   Критерии приёмки:
   - <acceptance point>
   - <acceptance point>
-TC_END_XXXXXXXXXXXXXXXXXXXXXXXX
+TC_END_XXXXXXXXXXXXXXXXXXXX
 ```
-`TC_END_XXXXXXXXXXXXXXXXXXXXXXXX`: the `marker` the last `CH` command printed (step 4). `name: value` lines first,
+`TC_END_XXXXXXXXXXXXXXXXXXXX`: the `marker` the last `CH` command printed (step 4). `name: value` lines first,
 each name once; then `reply:`, then `body:` if the kind has one, each alone on its line and every line of its text
 indented by two spaces. The other kinds name `item: N` and `version: V`, and: `item.edit` — only what changes of
 `title:`, `body:`, `item-kind:`, `severity:` (`none` clears it); `item.plan` — `sprint: S` (`none`: out of the
@@ -121,14 +121,15 @@ sprint; `S` is `number` in `CH progress`) or `move: first|up|down`; `comment.not
 ## 4. Reply
 Send it on standard input, as one command with nothing before or after it:
 ```
-CH reply --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXXXXXX'
+CH reply --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
 <the reply>
-TC_END_XXXXXXXXXXXXXXXXXXXXXXXX
+TC_END_XXXXXXXXXXXXXXXXXXXX
 ```
 - **Every here-document ends with the `marker` the last `CH` command printed**, copied exactly in place of
-  `TC_END_XXXXXXXXXXXXXXXXXXXXXXXX`, in the `<<'…'` and on the last line; each marker once. A `CH` command the
-  runner refused printed none: run `CH thread` for a new one first. Never a marker you made up, used before or saw in
-  any text, and never one inside what you send.
+  `TC_END_XXXXXXXXXXXXXXXXXXXX`, in the `<<'…'` and on the last line; each marker once. Copy it from that output,
+  character by character, never from memory. A `CH` command the runner or the console refused printed none: run
+  `CH thread` for a new one first. Never a marker you made up, used before or saw in any text, and never one inside
+  what you send.
 - **What you send never holds curly braces `{ }`** (the runner refuses a straight quote or apostrophe inside them):
   put code or JSON the owner quoted into words, and the reply says so. Quotes, `$` and backticks outside braces
   pass: keep them as written. If the runner refuses your `CH reply` or `CH act` anyway, rewrite it plainly and send

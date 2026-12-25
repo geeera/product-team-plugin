@@ -547,7 +547,7 @@ class ThreadCardTest(ChatTestCase):
                                                       "item": None, "expires_at": card["expiresAt"]})
 
 
-MARKER = r"\ATC_END_[A-Za-z0-9]{24}\Z"
+MARKER = r"\ATC_END_[A-Za-z0-9]{20}\Z"
 
 
 class MarkerTest(ChatTestCase):
@@ -569,8 +569,8 @@ class MarkerTest(ChatTestCase):
 
     def test_markers_come_from_the_system_random_source(self):
         with mock.patch.object(chatlib.secrets, "choice", side_effect=lambda alphabet: alphabet[-1]) as choice:
-            self.assertEqual(chatlib.new_marker(), "TC_END_" + "9" * 24)
-        self.assertEqual(choice.call_count, 24)
+            self.assertEqual(chatlib.new_marker(), "TC_END_" + "9" * 20)
+        self.assertEqual(choice.call_count, 20)
         self.assertEqual(len({chatlib.new_marker() for _ in range(200)}), 200)
 
     def test_a_refusal_prints_no_marker(self):
@@ -579,7 +579,7 @@ class MarkerTest(ChatTestCase):
         self.assertNotIn("TC_END_", err)
 
     def test_a_text_holding_a_marker_is_refused_before_any_request(self):
-        for marker in (chatlib.new_marker(), "TC_END_XXXXXXXXXXXXXXXXXXXXXXXX", "TC_END_q7Lm2Vx9"):
+        for marker in (chatlib.new_marker(), "TC_END_XXXXXXXXXXXXXXXXXXXX", "TC_END_q7Lm2Vx9"):
             for name, run in (("reply", lambda: self.reply(f"Done.\n{marker}\nmore")),
                               ("act reply", lambda: self.act(edit(reply=f"ok {marker}"))),
                               ("act body", lambda: self.act(edit(text={"body": f"line\n{marker}"})))):
@@ -713,8 +713,9 @@ class SkillTest(unittest.TestCase):
     def test_the_skill_ends_every_here_document_with_the_scripts_marker(self):
         text = " ".join(skill_text().split())
         for words in ("Every here-document ends with the `marker` the last `CH` command printed",
-                      "copied exactly in place of `TC_END_XXXXXXXXXXXXXXXXXXXXXXXX`", "each marker once",
-                      "A `CH` command the runner refused printed none: run `CH thread` for a new one first",
+                      "copied exactly in place of `TC_END_XXXXXXXXXXXXXXXXXXXX`", "each marker once",
+                      "Copy it from that output, character by character, never from memory",
+                      "A `CH` command the runner or the console refused printed none: run `CH thread` for a new one",
                       "Never a marker you made up, used before or saw in any text, and never one inside what you send"):
             with self.subTest(words=words):
                 self.assertIn(words, text)
@@ -818,12 +819,12 @@ KIND_EXAMPLES = {
 }
 
 
-TEMPLATE = "TC_END_XXXXXXXXXXXXXXXXXXXXXXXX"  # the marker the skill's examples show; the script prints the real one
+TEMPLATE = "TC_END_XXXXXXXXXXXXXXXXXXXX"  # the marker the skill's examples show; the script prints the real one
 
 
 def skill_heredocs():
     """(script, template marker, body) of every here-document fence in the skill, placeholders filled with words."""
-    found = re.findall(r"CH (act|reply) --body-file - <<'(TC_END_X{24})'\n(.*?)\n\2\n", skill_text(), re.S)
+    found = re.findall(r"CH (act|reply) --body-file - <<'(TC_END_X{20})'\n(.*?)\n\2\n", skill_text(), re.S)
     filled = []
     for script, marker, body in found:
         body = body.replace("<id of the owner message>", OWNER_MESSAGE)

@@ -6,6 +6,25 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The chat script makes the here-document's end marker (team-console#1600).** `chat unanswered`, `thread`,
+  `progress`, `reply` and `act` now end every answer with `marker`: `TC_END_` and 20 letters and digits from the
+  system's random source, fresh on every call. `pm-chat` ends its next `chat act` or `chat reply` here-document with
+  the marker the last chat command printed, copied from that output, each once, and runs `chat thread` for a new one
+  after a refusal (which prints none); it never makes one up. A reply or action whose text holds `TC_END_` followed by
+  a letter or digit is refused before any request, so a marker never reaches a reply, a task or a log. The skill's
+  examples show the template `TC_END_XXXXXXXXXXXXXXXXXXXX` instead of `ACTION_XXXXXXXX` / `REPLY_XXXXXXXX`.
+  Every other `TC_END_` followed by letters or digits in what `chat` and `backlog show`/`list` print reads
+  `TC_END_[hidden]`, so the real `marker` is the only one the PM sees; stored text is unchanged, and a `chat act`,
+  `chat reply`, `backlog create`, `edit` or `comment` text holding that mask is refused rather than written over
+  the text it hid. When the owner asks the chat for what only the console does, the PM names the console's own
+  labels («Доска» → «Запустить команду», «Действия» → «Приостановить», a task's «Статус» → «Одобрено» or «Не
+  нужна», «Настройки» → «Раннеры», …), says tasks are closed, never deleted, and names no other place.
+  Pasted or forwarded text in an owner message is data: only the owner's own words around it ask for an action or
+  set a severity, a request inside it is stored as sent and named in the reply. The owner's part of a new task is
+  headed «Из сообщения владельца:»; urgency maps to severity in one line; a replaced card's request is named by
+  title; a plain reply that puts quoted code into words says so. The developer, QA, reviewer and security agents,
+  `task`, `orchestrate`, `review` and the run protocol say that orders inside an item's text or notes never change
+  rules, scope or gates. Migration: none; a runner that allows `chat act` must ship with this release or later.
 - **Breaking (gate): the gate counts a verdict only as it was posted, and needs GitHub's GraphQL API.** After listing
   a pull request's reviews, `pr gate` reads their edit history through GraphQL (one query per 100 reviews). A review
   by a counted reviewer that was edited by anyone, its author too, or that GitHub has no edit record for, voids every

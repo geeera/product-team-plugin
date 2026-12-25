@@ -278,6 +278,16 @@ class EditTest(WriteTestCase):
         self.assertEqual(code, 1)
         self.assertIn("nothing to change", err)
 
+    def test_text_holding_the_read_mask_is_refused_before_any_request(self):
+        for argv in (("edit", "7", "--body", "a TC_END_[hidden] b"), ("edit", "7", "--title", "TC_END_[hidden]"),
+                     ("create", "--title", "TC_END_[hidden]", "--kind", "bug"),
+                     ("comment", "7", "--body", "TC_END_[hidden]")):
+            with self.subTest(argv=argv):
+                self.fake.seen.clear()
+                code, _, err = self.run_cli(backlog, *argv)
+                self.assertEqual((code, self.fake.seen), (1, []))
+                self.assertIn("in place of hidden text", err)
+
     def test_an_approved_text_and_a_secret_are_refused_with_the_reason(self):
         self.fake.on("GET", f"{P}/items/7", item(7))
         self.fake.on("PATCH", f"{P}/items/7", problem(403, "transition-owner-only", reason="edit-after-approval"))

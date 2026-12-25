@@ -379,10 +379,11 @@ def download(path: str, size: int, write: Callable[[bytes], Any], restart: Calla
         except ConsoleError as exc:
             # The proxy cuts the connection when the console stops midway: that may pass.
             raise (transport.Retryable(exc) if exc.type == "unreachable" and received else exc) from None
-        if received != size:
-            raise transport.Retryable(ConsoleError(
-                f"GET {path}: {'more than' if received > size else 'only part of'} the {size} bytes arrived",
-                type="file-incomplete"))
+        if received > size:  # not a cut: the same answer would come again, and count against the job again
+            raise ConsoleError(f"GET {path}: more than the {size} bytes arrived", type="file-too-long")
+        if received < size:
+            raise transport.Retryable(ConsoleError(f"GET {path}: only part of the {size} bytes arrived",
+                                                   type="file-incomplete"))
 
     transport.run(attempt, attempts=2, deadline=deadline,
                   on_deadline=lambda: ConsoleError(f"GET {path}: the file did not arrive within "

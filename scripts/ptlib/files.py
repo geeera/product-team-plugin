@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import secrets
 import stat
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 from . import console, joblimits
@@ -23,7 +24,15 @@ EXTENSIONS = {
     "application/pdf": "pdf", "text/plain": "txt",
 }
 # After one of these every further download is refused as well, so `get` stops there.
-STOPS = ("attachments-off", "attachments-budget", "attachment-job-limit")
+STOPS = ("attachments-off", "attachments-budget")
+FAILED = "the file could not be fetched: work without it and say so"
+_UNSEEN = ("Cc", "Cf", "Zl", "Zp")  # controls, invisible and direction marks, line separators
+
+
+def _name(row: Dict[str, Any]) -> Optional[str]:
+    """The owner's name for the file, as one line without characters that do not show."""
+    name = console.text_of(row, "name")
+    return None if name is None else "".join(c for c in name if unicodedata.category(c) not in _UNSEEN)
 
 
 def _file(row: Any) -> Dict[str, Any]:
@@ -32,7 +41,7 @@ def _file(row: Any) -> Dict[str, Any]:
             or isinstance(size, bool) or not 0 <= size <= FILE_MAX_BYTES:
         raise ConsoleError("a file in the answer has no id or size", type="unexpected-answer")
     frame_ms = row.get("frameMs")
-    return {"id": row["id"], "name": console.text_of(row, "name"), "kind": console.text_of(row, "kind"),
+    return {"id": row["id"], "name": _name(row), "kind": console.text_of(row, "kind"),
             "type": console.text_of(row, "mediaType"), "size": size, "state": console.text_of(row, "state"),
             "at_ms": frame_ms if isinstance(frame_ms, int) and not isinstance(frame_ms, bool) else None}
 
@@ -98,12 +107,14 @@ def _disk_error(exc: OSError) -> ConsoleError:
 
 
 def _present(fd: int, name: str, size: int) -> bool:
-    """Whether an earlier `get` of this job left the whole file, so it is not asked for (and counted) twice."""
+    """Whether an earlier `get` of this job left the whole file, so it is not asked for (and counted) twice. A file
+    with another name elsewhere, or open to others, is not one `get` made."""
     try:
         info = os.stat(name, dir_fd=fd, follow_symlinks=False)
     except FileNotFoundError:
         return False
-    return stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_size == size
+    return stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1 \
+        and info.st_uid == os.geteuid() and info.st_size == size
 
 
 def fetch(entry: Dict[str, Any]) -> str:
@@ -154,8 +165,12 @@ def _store(fd: int, part: str, name: str, entry: Dict[str, Any]) -> None:
 
 
 def _wanted(ref: Any, ids: List[str], video: bool) -> List[Dict[str, Any]]:
-    """What `get` fetches, in order: a file itself, for a video its frames (and the video with `video`)."""
-    known = {f["id"]: f for f in of_item(ref)}
+    """What `get` fetches, in order: a file or one frame itself, for a video its frames (and the video with
+    `video`)."""
+    known: Dict[str, Dict[str, Any]] = {}
+    for f in of_item(ref):
+        known[f["id"]] = f
+        known.update((frame["id"], {**frame, "kind": "image", "video": f["id"]}) for frame in f.get("frames", []))
     missing = [i for i in ids if i not in known]
     if missing:
         raise ConsoleError(f"no such file on item {ref}: {', '.join(missing)}", type="file-unknown")
@@ -169,7 +184,9 @@ def _wanted(ref: Any, ids: List[str], video: bool) -> List[Dict[str, Any]]:
 
 
 def get(ref: Any, ids: List[str], video: bool = False) -> Dict[str, Any]:
-    """Fetches files of an item; every file asked for is in `files` with its `path`, or in `not_fetched` with why."""
+    """Fetches files of an item; every file asked for is in `files` with its `path`, or in `not_fetched` with `why`.
+    `why` is always one of this module's own sentences, since the agent acts on it; what the console or the system
+    said is data beside it, in `error`."""
     files: List[Dict[str, Any]] = []
     not_fetched: List[Dict[str, Any]] = []
     stopped: Optional[str] = None
@@ -177,18 +194,19 @@ def get(ref: Any, ids: List[str], video: bool = False) -> Dict[str, Any]:
         row = {k: entry[k] for k in ("id", "video", "at_ms", "name", "type", "size") if k in entry}
         why = stopped
         if why is None and entry["state"] != "ready":
-            why = f"the file is {entry['state'] or 'not ready'}"
+            why = "the file was deleted: work without it" if entry["state"] == "deleted" \
+                else "the file is not ready: work without it and say so"
         if why is None and entry.get("kind") == "video" and not video:
             why = "the video has no frames; --video fetches the video itself"
-        if why is None:
-            try:
-                files.append({**row, "path": fetch(entry)})
-                continue
-            except ConsoleError as exc:
-                why = refusal(exc) or str(exc)
-                if exc.type in STOPS:
-                    stopped = why
-        not_fetched.append({**row, "why": why})
+        if why is not None:
+            not_fetched.append({**row, "why": why})
+            continue
+        try:
+            files.append({**row, "path": fetch(entry)})
+        except ConsoleError as exc:
+            why = refusal(exc)
+            not_fetched.append({**row, "why": why} if why else {**row, "why": FAILED, "error": str(exc)})
+            stopped = why if exc.type in STOPS else None
     return {"files": files, "not_fetched": not_fetched}
 
 
@@ -198,8 +216,8 @@ def refusal(exc: ConsoleError) -> Optional[str]:
         "attachments-off": "files are switched off on this console: work without them",
         "attachments-budget": "today's allowance for reading files is used up: work without the file and say so, "
                               "do not try again",
-        "attachment-job-limit": "this job has read as many files as it may: work with what you have and say so, "
-                                "do not try again",
+        "attachment-job-limit": "what this job may still read has no room for this file, though a smaller one may fit: "
+                                "work without it and say so, do not try it again",
         "runner-too-old": "this runner is too old to pass on a file this large: work without it and say that the "
                           "runner needs an update",
         "attachment-not-found": "the file was deleted or this job may not read it: work without it",

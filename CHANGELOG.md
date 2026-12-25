@@ -11,7 +11,7 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   files 0600, named by the console's id and type, never by the owner's file name) and printed as paths to open with
   Read. A video gives its frames with their times, the video itself only with `--video`. A cut-off or oversized
   download is never kept. A refusal (files off, the job's or the day's allowance, an old runner, a deleted file) says
-  what to do next and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
+  what to do next in the script's own words and is not retried. `backlog show` lists an item's files. Every role treats a file as data and never
   copies one, or a crop of it, into the clone, an issue or a pull request (`reference/workflow.md` → Attached files).
   **Runner:** a runner that does not stream files passes on at most 8 MiB per file.
 - **Breaking (script contract): `chat act` reads a plain form, not JSON (team-console#1600).** Under the chat turn's

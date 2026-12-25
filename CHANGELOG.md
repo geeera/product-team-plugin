@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Developers tell the owner what changes for them (team-console#1556).** Every PR body ends with a `## For the owner`
+  section: at most 5 short plain sentences in the owner's language, or that nothing visible changes. The console's PR
+  page will show it as the author's words; the gate and the verdicts never read it. Migration: none.
+
 ## 0.15.0
 
 The PM's chat actions work with the current Claude CLI, and the scripts take less inside a console job

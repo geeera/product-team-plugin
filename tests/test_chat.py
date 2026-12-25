@@ -289,6 +289,7 @@ class ActTest(ChatTestCase):
                          {k: v for k, v in expected.items() if k != "clientKey"})
         self.assertRegex(sent["clientKey"], r"^[0-9A-Za-z:_-]{8,64}$")  # CLIENT_KEY in chat-actions.ts
         self.assertTrue(sent["clientKey"].startswith(f"{JOB}:a"))
+        self.assertRegex(out.pop("marker"), MARKER)
         self.assertEqual(out, {"outcome": "executed", "state": "executed", "action": fx["response"]["body"]["id"],
                                "kind": "item.create", "item": "TC-1", "url": "https://console.example/p/tc/t/1",
                                "confirm_with": None, "expires_at": fx["response"]["body"]["expiresAt"],
@@ -546,6 +547,52 @@ class ThreadCardTest(ChatTestCase):
         self.assertNotIn("card", out["messages"][0])
         self.assertEqual(out["messages"][1]["card"], {"id": card["id"], "kind": "item.create", "state": "proposed",
                                                       "item": None, "expires_at": card["expiresAt"]})
+
+
+MARKER = r"\ATC_END_[A-Za-z0-9]{24}\Z"
+
+
+class MarkerTest(ChatTestCase):
+    """Every answer carries a fresh end marker for the PM's next here-document; nothing the PM sends may hold one."""
+
+    def test_every_answer_carries_a_fresh_marker(self):
+        self.fake.load_fixture(fixture("chat.unanswered"))
+        self.fake.on("GET", f"{P}/chat?limit=30", (200, {"messages": [message(1)], "nextCursor": None}, {}))
+        self.fake.on("POST", f"{P}/chat/replies", (201, fixture("chat.reply-created")["response"]["body"], {}))
+        self.fake.on("POST", f"{P}/chat/actions", (201, action_dto(), {}))
+        markers = []
+        for run in (lambda: self.run_cli(chat, "unanswered"), lambda: self.run_cli(chat, "thread"),
+                    lambda: self.reply("ok"), lambda: self.act(edit()), lambda: self.reply("ok again")):
+            code, out, err = run()
+            self.assertEqual(code, 0, err)
+            self.assertRegex(out["marker"], MARKER)
+            markers.append(out["marker"])
+        self.assertEqual(len(set(markers)), len(markers))
+
+    def test_markers_come_from_the_system_random_source(self):
+        with mock.patch.object(chatlib.secrets, "choice", side_effect=lambda alphabet: alphabet[-1]) as choice:
+            self.assertEqual(chatlib.new_marker(), "TC_END_" + "9" * 24)
+        self.assertEqual(choice.call_count, 24)
+        self.assertEqual(len({chatlib.new_marker() for _ in range(200)}), 200)
+
+    def test_a_refusal_prints_no_marker(self):
+        code, out, err = self.act("not a form")
+        self.assertEqual((code, out), (1, None))
+        self.assertNotIn("TC_END_", err)
+
+    def test_a_text_holding_a_marker_is_refused_before_any_request(self):
+        for marker in (chatlib.new_marker(), "TC_END_XXXXXXXXXXXXXXXXXXXXXXXX", "TC_END_q7Lm2Vx9"):
+            for name, run in (("reply", lambda: self.reply(f"Done.\n{marker}\nmore")),
+                              ("act reply", lambda: self.act(edit(reply=f"ok {marker}"))),
+                              ("act body", lambda: self.act(edit(text={"body": f"line\n{marker}"})))):
+                with self.subTest(marker=marker, where=name):
+                    self.fake.seen = []
+                    code, out, err = run()
+                    self.assertEqual((code, out, self.fake.seen), (1, None, []))
+                    self.assertIn("chat end marker", err)
+                    self.assertNotIn(marker[7:], err)  # the refusal never repeats it
+        code, _, err = self.reply("TC_END_ is how the marker starts; no marker follows")
+        self.assertNotIn("chat end marker", err)
 
 
 class ProgressTest(ChatTestCase):

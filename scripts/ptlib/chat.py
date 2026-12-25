@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
+import string
 import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -132,7 +134,28 @@ def _reply_text(body: Any, field: str) -> str:
     return text
 
 
+# The end marker of the next here-document (team-console#1600): the script makes it, so text the PM read can never
+# hold it. Every chat command prints a fresh one; the PM ends its next `act` or `reply` here-document with the last
+# one printed. Not a secret, but never part of what is sent: a text holding one is refused.
+MARKER_PREFIX = "TC_END_"
+MARKER_LENGTH = 24  # letters and digits after the prefix: about 143 bits
+_MARKER_ALPHABET = string.ascii_letters + string.digits
+MARKER_IN_TEXT = re.compile(re.escape(MARKER_PREFIX) + r"[A-Za-z0-9]")
+
+
+def new_marker() -> str:
+    return MARKER_PREFIX + "".join(secrets.choice(_MARKER_ALPHABET) for _ in range(MARKER_LENGTH))
+
+
+def refuse_marker(text: str, field: str) -> None:
+    """A here-document's end marker never goes into a reply, a task or a log, whatever text carried it there."""
+    if MARKER_IN_TEXT.search(text):
+        raise ConsoleError(f"the text holds a chat end marker ({MARKER_PREFIX}…): it only ends the here-document; "
+                           "leave it out of the text", type="input-invalid", field=field)
+
+
 def reply(body: str) -> Dict[str, Any]:
+    refuse_marker(body, "body")
     text = _reply_text(body, "body")
     dto, _ = console.request("POST", console.project_path("chat", "replies"),
                              {"body": text, "clientKey": client_key(own_job_id(), text)})
@@ -416,6 +439,7 @@ def act(raw: str) -> Dict[str, Any]:
     """Posts one chat action and says what the console made of it: `executed` (with the item's key and link),
     `proposed` (a card the owner confirms), or `already-open` (the same card was open: nothing written, the reply
     not sent). `reply_sent` says whether the reply went into the thread with it."""
+    refuse_marker(raw, "action")
     parsed = action_of_form(parse_form(raw))
     try:
         action = check_action(parsed)

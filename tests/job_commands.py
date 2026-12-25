@@ -31,7 +31,7 @@ CHAT_SKILL = {**CHAT, f"{CH} act --body-file -": False}
 ORCHESTRATE = {
     **entries(PR, any_arguments=("view", "checks", "gate", "list", "reviews", "follow-ups", "merge",
                                  "request-reviews")),
-    **entries(B, exact=("job", "next"), any_arguments=("children", "list", "show", "move", "label", "link", "create",
+    **entries(B, exact=("job", "next", "marker"), any_arguments=("children", "list", "show", "move", "label", "link", "create",
                                                       "dispatch")),
 }
 
@@ -41,7 +41,7 @@ GIT_READS = {"git show": True, "git grep": True, "git diff": True, "git log": Tr
 REVIEW = {
     **entries(PR, any_arguments=("view", "diff", "files", "checks", "gate", "reviews", "list", "review-context",
                                  "security-check", "review")),
-    **entries(B, exact=("job",), any_arguments=("show", "list")),
+    **entries(B, exact=("job", "marker"), any_arguments=("show", "list")),
 }
 
 TASK = {
@@ -49,7 +49,7 @@ TASK = {
     "npx --no-install nx": True,
     **{f"git {name}": True for name in ("checkout", "merge", "add", "rm", "mv")},
     **entries(PR, any_arguments=("commit", "push", "create", "link-pr", "view", "checks", "reviews")),
-    **entries(B, exact=("job", "next"), any_arguments=("show", "move", "comment")),
+    **entries(B, exact=("job", "next", "marker"), any_arguments=("show", "move", "comment")),
 }
 
 DESIGN_REVISION = {

@@ -6,6 +6,15 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The job skills take the here-document's end marker from a script (team-console#1567).** `backlog marker` prints
+  one: `TC_END_` and 20 letters and digits from the system's random source, fresh on every call, without a request.
+  `task`, `review` and `orchestrate` run it right before each command that sends text and end the here-document with
+  that marker, instead of one the job made up. In a console job `pr` now prints any other `TC_END_` followed by
+  letters or digits as `TC_END_[hidden]`, as `backlog` does in every command, and `pr create`, `pr review` and the
+  `backlog` commands that read `--body-file -` refuse a text that holds a marker or that mask. Outside a job `pr` is
+  unchanged. Migration: none for a project; a runner that limits these jobs to a command list must allow
+  `backlog marker` for them and needs this release or later.
+
 ## 0.16.0
 
 The gate counts a verdict only as it was posted, the chat script makes its own end markers, and every pull request

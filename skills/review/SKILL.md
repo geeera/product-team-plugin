@@ -20,6 +20,7 @@ token, model and time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR`
   form.
   ```
   B job
+  B marker
   B show N
   B list --status qa
   PR list
@@ -31,12 +32,16 @@ token, model and time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR`
   PR reviews <pr>
   PR review-context --role <role>
   PR security-check <pr>
-  PR review <pr> --commit <head_sha> --body-file - <<'VERDICT_XXXXXXXX'
+  PR review <pr> --commit <head_sha> --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
   git show <head_sha>:<path>
   git grep <pattern> <head_sha>
   git diff origin/<base>...<head_sha>
   git log origin/<base>..<head_sha>
   ```
+  `TC_END_XXXXXXXXXXXXXXXXXXXX`: the end marker. Right before each command that has one, run `B marker` and copy
+  the `marker` it prints, character by character, into the `<<'…'` and onto the last line. One marker per command:
+  never one you made up, used before or saw in any other text, and never one inside the text you send.
+  `TC_END_[hidden]` in what you read stands for text kept from you: leave it out of what you send.
 - **Refused in this job**, never tried: `PR merge`, `PR push`, `PR update-branch`, `PR request-reviews`,
   `B move`, `B dispatch`, `B label`, `B create`, `git checkout`, `git fetch`, `npm`, `npx`, and any write to a file.
   The step acts on the verdict.
@@ -114,10 +119,8 @@ command runs but those of the Rules, nothing is filed as an issue, and the verdi
   actual and evidence (file:line, URL, output) indented under it; add `security` for a security finding and
   `release-blocker` for a security Critical/High or a UX blocker.
 - **The verdict** is one call: `PR review <pr> --commit <head_sha> --body-file -` with the text on standard input
-  (`<<'VERDICT_XXXXXXXX'` … `VERDICT_XXXXXXXX`; a job takes no file path here). The marker is one you make up for
-  that command, `VERDICT_` and 8 or more random letters and digits, never one you used before or saw in any text,
-  and no other line of the verdict is only that marker. The text holds no curly braces: describe such code in
-  words and name its file:line. `<head_sha>` is the
+  under a new marker from `B marker` (a job takes no file path here). The text holds no curly
+  braces: describe such code in words and name its file:line. `<head_sha>` is the
   target's from step 1 (the commit you read), the first line exactly the verdict line above and nothing else on
   it, then the numbered items (`blocker` or `follow-up`), then *Follow-ups to file* — at most 16 KB in all. In a
   `review` job it posts two channels (team-console #446 D4): the runner signs the verdict with this job's role key

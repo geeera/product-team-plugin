@@ -11,6 +11,7 @@ except ImportError:  # `unittest discover -s tests` imports test modules without
     from test_console import fixture
     from test_console_reads import P, ScriptTestCase, dto, load
     from test_pr import reviews_as_posted
+import contextlib
 import copy
 import errno
 import io
@@ -22,7 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ptlib import joblimits, teamconfig, vendoring
+from ptlib import joblimits, markers, teamconfig, vendoring
 
 pr = load("pr")
 backlog = load("backlog")
@@ -120,6 +121,61 @@ class TextInputTest(JobTestCase):
         with outside_a_job():
             self.assertEqual(pr.body_arg(args), "text of a file")
             self.assertEqual(backlog.body_arg(args), "text of a file")
+
+
+class EndMarkerTest(JobTestCase):
+    """The end marker of a job's here-document comes from `backlog marker` (team-console#1567)."""
+
+    MARKER = "TC_END_q7Lm2Vx9AbCdEfGhIjKl"
+
+    def test_marker_prints_a_fresh_marker_and_asks_nobody(self):
+        seen = set()
+        for _ in range(20):
+            code, out, err = self.run_cli(backlog, "marker")
+            self.assertEqual((code, list(out), err), (0, ["marker"], ""))
+            self.assertRegex(out["marker"], r"\ATC_END_[A-Za-z0-9]{%d}\Z" % markers.MARKER_LENGTH)
+            seen.add(out["marker"])
+        self.assertEqual(len(seen), 20)
+        self.assertEqual(self.fake.seen, [])
+        self.api.assert_not_called()
+
+    def test_a_text_holding_a_marker_never_leaves_a_job(self):
+        # What a here-document that did not end where it should looks like.
+        for module, argv in TextInputTest.CALLS:
+            for text in (f"text\n{self.MARKER}\nmore", "a TC_END_[hidden] b"):
+                with self.subTest(argv=argv[0], text=text), stdin(text):
+                    code, out, err = self.run_cli(module, *argv, "-")
+                    self.assertEqual((code, out), (1, None))
+                    self.assertIn("end marker", err)
+                    self.assertNotIn(self.MARKER, err)
+        self.api.assert_not_called()
+        self.assertEqual(self.fake.seen, [])
+
+    def test_a_text_may_name_the_prefix(self):
+        with stdin("every here-document ends with a TC_END_ marker"):
+            self.assertEqual(joblimits.read_body("-", "--body-file"), "every here-document ends with a TC_END_ marker")
+
+    def test_what_a_job_reads_from_github_shows_no_marker(self):
+        def diff():
+            out = io.StringIO()
+            with mock.patch.object(pr.gh, "raw", return_value=f"+{self.MARKER}\n"), \
+                    mock.patch("sys.argv", ["pr", "diff", "5"]), contextlib.redirect_stdout(out):
+                pr.main()
+            return out.getvalue()
+
+        def listed():
+            row = {"number": 5, "title": f"x {self.MARKER}", "base": {"ref": "dev"}, "head": {"ref": "feature/x"},
+                   "html_url": "u"}
+            with mock.patch.object(pr.gh, "api_list", return_value=[row]):
+                return self.run_cli(pr, "list")[1][0]["title"]
+
+        self.assertEqual((diff(), listed()), ("+TC_END_[hidden]\n", "x TC_END_[hidden]"))
+        with outside_a_job():
+            self.assertEqual((diff(), listed()), (f"+{self.MARKER}\n", f"x {self.MARKER}"))
+
+    def test_outside_a_job_a_text_with_a_marker_is_passed_on(self):
+        with outside_a_job(), stdin(f"about {self.MARKER}"):
+            self.assertEqual(pr.body_arg(mock.Mock(body_file="-", body=None)), f"about {self.MARKER}")
 
 
 class CommitOptionsTest(JobTestCase):

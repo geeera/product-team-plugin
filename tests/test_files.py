@@ -91,6 +91,12 @@ class ListTest(FilesTestCase):
         self.attach(row(1, name="a\u202egnp\x7f\u009b\u2028\n.png"))
         self.assertEqual(self.run_cli(files, "list", "7")[1]["files"][0]["name"], "agnp.png")
 
+    def test_the_chat_marker_in_a_name_is_masked_even_when_split_by_a_character_that_does_not_show(self):
+        self.attach(row(1, name="TC_END_\u200bABCDEFGH.png"))
+        self.content(1)
+        listed = self.run_cli(files, "list", "7")[1]["files"]
+        self.assertEqual([listed[0]["name"], self.get(1)[1]["files"][0]["name"]], ["TC_END_[hidden].png"] * 2)
+
     def test_an_id_that_could_be_a_path_is_refused(self):
         for bad in ("../../etc/passwd", ulid(1) + "\n", "", None):
             with self.subTest(bad=bad):

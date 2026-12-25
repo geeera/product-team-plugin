@@ -1,10 +1,10 @@
 """Follow-ups a console step files from verdicts, and the fork-head merge refusal (team-console#1041)."""
 try:  # first: no test may read real credentials or run `gh auth token` (tests/_isolation.py)
     from . import _isolation  # noqa: F401
-    from .test_pr import pr
+    from .test_pr import pr, reviews_as_posted
 except ImportError:  # `unittest discover -s tests` imports test modules without their package
     import _isolation  # noqa: F401
-    from test_pr import pr
+    from test_pr import pr, reviews_as_posted
 import contextlib
 import io
 import json
@@ -78,8 +78,9 @@ class FollowUpsTest(unittest.TestCase):
     def test_the_cli_reads_the_gate_and_prints_the_entries(self):
         gate = {"passed": True, "missing": [], "required": ["QA"], "head_sha": "head1", "reviewers": []}
         reviews = [review_row("QA: APPROVED\n\nFollow-ups to file:\n- chore: tidy", login="anyone")]
-        with mock.patch.object(pr.gh, "repo", return_value="o/r"), mock.patch.object(pr, "github_gate", return_value=gate), \
-                mock.patch.object(pr.gh, "api_list", return_value=reviews), \
+        judged = (gate, reviews, {"untrusted": []})
+        with mock.patch.object(pr.gh, "repo", return_value="o/r"), mock.patch.object(pr, "_github_gate", return_value=judged), \
+                mock.patch.object(pr.gh, "api_list", side_effect=AssertionError("the gate's own read is reused")), \
                 mock.patch.object(sys, "argv", ["pr", "follow-ups", "5"]), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             pr.main()

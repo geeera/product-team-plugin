@@ -10,7 +10,8 @@ MESSAGE = "Merged with pr merge."
 _FALLBACK_TITLE = "Pull request"
 # GitHub's workflow directives (docs: "Skipping workflow runs"), in any case and spacing.
 _DIRECTIVE = re.compile(r"\[\s*(?:skip\s+ci|ci\s+skip|no\s+ci|skip\s+actions|actions\s+skip)\s*\]", re.IGNORECASE)
-_TRAILER = re.compile(r"^\s*skip-checks\s*:\s*true\s*$", re.IGNORECASE | re.MULTILINE)
+# Whitespace within one line only: `\s*` would span blank lines and backtrack across a message of newlines.
+_TRAILER = re.compile(r"^[ \t]*skip-checks[ \t]*:[ \t]*true[ \t\r]*$", re.IGNORECASE | re.MULTILINE)
 
 
 def _plain(text: str) -> str:

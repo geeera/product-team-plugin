@@ -22,7 +22,7 @@ import sys
 
 sys.dont_write_bytecode = True  # the vendored copy lives in the product repo: no __pycache__ there
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ptlib import console, files  # noqa: E402
+from ptlib import chat, console, files  # noqa: E402
 
 
 def item_ref(raw: str) -> str:
@@ -54,7 +54,8 @@ def main() -> None:
             print(f"files: {explained}", file=sys.stderr)
             sys.exit(exc.exit_code)
         sys.exit(console.report(exc))
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    # A file name is shown text like an item's: the chat's end marker is never shown from it.
+    print(json.dumps(chat.mask_markers(result), ensure_ascii=False, indent=2))
     if result.get("not_fetched"):
         sys.exit(1)
 

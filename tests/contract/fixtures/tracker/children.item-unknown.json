@@ -1,0 +1,28 @@
+{
+  "route": "POST /api/v1/projects/:slug/jobs/:id/children",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/jobs/{job}/children",
+    "body": {
+      "role": "dev",
+      "items": [99]
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "type": "https://team-console/problems/child-item-unknown",
+      "title": "Invalid request",
+      "status": 422,
+      "instance": "request-id",
+      "detail": "Item 99 is not an item of this project",
+      "field": "items",
+      "item": 99
+    }
+  }
+}

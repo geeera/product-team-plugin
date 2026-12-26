@@ -1,0 +1,31 @@
+{
+  "route": "POST /api/v1/projects/:slug/jobs/:id/children",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/jobs/{job}/children",
+    "body": {
+      "role": "dev",
+      "items": [12],
+      "base": "dev",
+      "branchPrefix": "feature",
+      "pr": 40
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/child-pr-not-linked",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "Pull request 40 is not linked to item 12",
+      "item": 12,
+      "pr": 40
+    }
+  }
+}

@@ -188,6 +188,8 @@ class VoidingTest(unittest.TestCase):
             "GitHub's GraphQL API is reachable"
             for role in ("QA", "REVIEW")])
         self.assertEqual(result["unchecked_reviews"]["error"], "GraphQL is unavailable in this session")
+        # What the orchestrate skill tells apart: never the bare entry it requests a review for.
+        self.assertFalse(any(entry in ("QA: no verdict", "REVIEW: no verdict") for entry in result["missing"]))
 
     def test_follow_ups_come_only_from_verdicts_after_the_cutoff(self):
         section = "\n\nFollow-ups to file:\n- chore: tidy {}"

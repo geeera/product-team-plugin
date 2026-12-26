@@ -156,8 +156,15 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
   the same batch. The `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so
   a rerun is answered with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at
   once when the message itself orders that kind (`executed`), else it is a card the owner confirms (`proposed`). An
-  identical open card is answered as `already-open`, with nothing written. Labels, tier, agents, runs, decisions,
-  closing and every setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
+  identical open card is answered as `already-open`, with nothing written. Labels, tier, agents, decisions, closing
+  and every setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
+- **The team (slice 3).** `run.start`, `run.stop`, `team.pause` and `team.resume` name only `kind`, `authorised-by`
+  and `reply:`; the target is empty and the binding is read from the console by `chat act` just before it posts
+  (`GET …/orchestration`: `{run: null}` for an idle team, `{run: <id>}` for the run a stop stops, `{pausedAt: null}`
+  for a pause, `{pausedAt: <instant>}` for a resume only where that read names the pause; else `chat-binding-unknown`
+  and nothing is sent). These are always a card the owner confirms. A start or stop the team's state rules out is
+  refused locally in the console's own reasons; `chat-command-refused` reasons are put into words with the console's
+  buttons. The thread marks the owner's own command words (`card.owner_command`, `lifted_pause`, `command_refused`).
 - **Refusals.** A refused `chat act` wrote nothing, the reply neither: stderr says why and the PM tells the owner
   in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
   may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,

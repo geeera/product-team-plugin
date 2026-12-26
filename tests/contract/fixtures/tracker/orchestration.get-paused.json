@@ -1,0 +1,31 @@
+{
+  "route": "GET /api/v1/projects/:slug/orchestration",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/projects/tc/orchestration"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "runId": null,
+      "steps": 0,
+      "state": "idle",
+      "liveStepId": null,
+      "children": {
+        "queued": 0,
+        "running": 0,
+        "finished": 0,
+        "failed": 0
+      },
+      "waitReason": null,
+      "pausedAt": "2026-11-12T10:00:00.000Z",
+      "pausedBy": "system:failure-streak"
+    }
+  }
+}

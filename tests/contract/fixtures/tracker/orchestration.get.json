@@ -22,7 +22,9 @@
         "finished": 0,
         "failed": 0
       },
-      "waitReason": null
+      "waitReason": null,
+      "pausedAt": null,
+      "pausedBy": null
     }
   }
 }

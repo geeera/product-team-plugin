@@ -339,10 +339,8 @@ def _refused(kind: str, reason: str) -> ConsoleError:
 
 def team_binding(kind: str) -> Dict[str, Any]:
     """The binding of a run kind, read from the console now; the PM never writes one. A start binds the idle team, a
-    stop the run that is on, a pause the running team; a resume the pause in force, which the console must tell this
-    job (`pausedAt` of `GET …/orchestration`), or no resume card is made."""
-    if kind == "team.pause":
-        return {"pausedAt": None}
+    stop the run that is on, a pause the running team, a resume the pause in force (`pausedAt` of
+    `GET …/orchestration`). A console older than that member (team-console#1669) still gets the pause card."""
     try:
         dto = console.orchestration()
     except ConsoleError as exc:
@@ -360,6 +358,10 @@ def team_binding(kind: str) -> Dict[str, Any]:
         if state == "stopping":
             raise _refused(kind, "run-stopping")
         return {"run": run}
+    if kind == "team.pause":
+        if dto.get("pausedAt") is not None:
+            raise _refused(kind, "team-already-paused")
+        return {"pausedAt": None}
     if "pausedAt" not in dto:
         raise ConsoleError("the console does not tell this job when the pause began", type="chat-binding-unknown")
     paused_at = dto["pausedAt"]

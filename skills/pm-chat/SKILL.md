@@ -147,7 +147,7 @@ TC_END_XXXXXXXXXXXXXXXXXXXX
 - The owner's command word in the thread already did it (step 1): read the receipt; never a card for it as well.
 - A refusal (`chat-command-refused`) → one `CH reply` with the reason in plain words, as stderr gives it: `start-off`
   → starting from the chat is off, the owner presses «Запустить команду» on «Доска»; `not-console-tracker` → the
-  console's own buttons it names. `chat-binding-unknown` → no resume card: the owner writes «продолжай».
+  console's own buttons it names.
 - After a pause takes effect no PM turn answers until the team is resumed: never promise a reply or a follow-up; the
   owner resumes it by writing «продолжай».
 

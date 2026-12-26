@@ -6,6 +6,12 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The PM can make a resume card, and refuses a pause card for a paused team (team-console#1553).** The console now
+  names the pause to the PM's job (team-console#1669), so `chat act` binds `team.resume` to it and `chat progress` says
+  who paused. `team.pause` reads the team like the other three kinds: already paused → refused before anything is sent
+  (`team-already-paused`). A console before #1669 still gets a pause card and no resume card. Console lock moved to
+  team-console `0ecf2fc1`: the `orchestration.*` tracker fixtures; the `tc-design` build is unchanged. Migration: none.
+
 ## 0.17.0
 
 The PM chat proposes to start, stop, pause and resume the team as cards the owner confirms, agents open the files the

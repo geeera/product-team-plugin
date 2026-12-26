@@ -1002,6 +1002,7 @@ class SkillExamplesTest(ChatTestCase):
     to refuse and goes through the script to the fake console as the request the contract wants."""
 
     def answer_with_the_kind(self):
+        self.fake.on("GET", f"{P}/orchestration", (200, RUNNING, {}))
         self.fake.on("POST", f"{P}/chat/actions",
                      lambda: (201, action_dto(kind=self.fake.seen[-1]["body"]["kind"]), {}))
         self.fake.on("POST", f"{P}/chat/replies", (201, fixture("chat.reply-created")["response"]["body"], {}))
@@ -1191,6 +1192,7 @@ CONSOLE_COMMAND_REFUSALS = ("start-off", "not-console-tracker", "team-paused", "
                             "team-already-paused", "team-not-paused", "no-runner", "runner-offline",
                             "access-source-hosted", "job-exists", "budget-stop", "pause-changed", "account-stopped")
 RUNNING = fixture("orchestration.get")["response"]["body"]
+PAUSED = fixture("orchestration.get-paused")["response"]["body"]
 
 
 def run_form(kind, reply="Поставить команду на паузу? Ответьте «да» или нажмите на карточку.", extra=()):
@@ -1212,6 +1214,7 @@ class RunControlTest(ChatTestCase):
 
     def test_a_pause_card_is_the_fixtures_request(self):
         fx = self.serve("chat.run-proposed")
+        self.fake.on("GET", f"{P}/orchestration", (200, RUNNING, {}))
         code, out, err = self.act(run_form("team.pause", fx["request"]["body"]["reply"]))
         self.assertEqual(code, 0, err)
         sent = self.posts()[-1]["body"]
@@ -1247,7 +1250,9 @@ class RunControlTest(ChatTestCase):
     def test_what_the_team_does_now_refuses_before_any_write(self):
         stopping = dict(RUNNING, state="stopping")
         for kind, team, reason in (("run.start", RUNNING, "run-active"), ("run.start", stopping, "run-stopping"),
-                                   ("run.stop", IDLE, "run-idle"), ("run.stop", stopping, "run-stopping")):
+                                   ("run.stop", IDLE, "run-idle"), ("run.stop", stopping, "run-stopping"),
+                                   ("team.pause", PAUSED, "team-already-paused"),
+                                   ("team.resume", RUNNING, "team-not-paused")):
             with self.subTest(kind=kind, reason=reason):
                 self.fake.routes, self.fake.seen = [], []
                 self.fake.on("GET", f"{P}/orchestration", (200, team, {}))
@@ -1255,24 +1260,23 @@ class RunControlTest(ChatTestCase):
                 self.assertEqual((code, self.posts()), (1, []))
                 self.assertIn(f"chat-command-refused, {reason}", err)
 
-    def test_a_resume_is_bound_only_to_a_pause_the_console_names(self):
+    def test_a_resume_is_bound_to_the_pause_the_console_names(self):
         fx = fixture("chat.run-proposed")
-        paused = "2026-12-25T09:00:00.000Z"
-        self.fake.on("GET", f"{P}/orchestration", (200, dict(IDLE, pausedAt=paused), {}))
+        self.fake.on("GET", f"{P}/orchestration", (200, PAUSED, {}))
         self.fake.on("POST", f"{P}/chat/actions", (201, dict(fx["response"]["body"], kind="team.resume"), {}))
         code, _, err = self.act(run_form("team.resume", "Снять команду с паузы?"))
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.posts()[-1]["body"]["binding"], {"pausedAt": paused})
+        self.assertEqual(self.posts()[-1]["body"]["binding"], {"pausedAt": PAUSED["pausedAt"]})
 
-    def test_no_resume_card_without_the_pause_time_and_the_owners_word_is_named(self):
-        for team, words in ((IDLE, "chat-binding-unknown"), (dict(IDLE, pausedAt=None), "team-not-paused")):
-            with self.subTest(words=words):
-                self.fake.routes, self.fake.seen = [], []
-                self.fake.on("GET", f"{P}/orchestration", (200, team, {}))
-                code, _, err = self.act(run_form("team.resume", "Снять команду с паузы?"))
-                self.assertEqual((code, self.posts()), (1, []))
-                self.assertIn(words, err)
-        self.assertIn("«продолжай»", chatlib.act_refusal(console.ConsoleError("x", type="chat-binding-unknown")))
+    def test_a_console_that_does_not_name_the_pause_gets_a_pause_card_and_no_resume_card(self):
+        fx = self.serve("chat.run-proposed")
+        self.fake.on("GET", f"{P}/orchestration", (200, IDLE, {}))
+        code, _, err = self.act(run_form("team.pause", fx["request"]["body"]["reply"]))
+        self.assertEqual((code, self.posts()[-1]["body"]["binding"]), (0, {"pausedAt": None}), err)
+        code, _, err = self.act(run_form("team.resume", "Снять команду с паузы?"))
+        self.assertEqual((code, len(self.posts())), (1, 1))
+        for words in ("chat-binding-unknown", "«продолжай»"):
+            self.assertIn(words, err)
 
     def test_a_project_off_the_console_tracker_names_the_consoles_buttons(self):
         self.fake.on("GET", f"{P}/orchestration", problem(409, "tracker-not-cut-over"))

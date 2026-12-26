@@ -161,8 +161,8 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat reply --body-f
 - **The team (slice 3).** `run.start`, `run.stop`, `team.pause` and `team.resume` name only `kind`, `authorised-by`
   and `reply:`; the target is empty and the binding is read from the console by `chat act` just before it posts
   (`GET …/orchestration`: `{run: null}` for an idle team, `{run: <id>}` for the run a stop stops, `{pausedAt: null}`
-  for a pause, `{pausedAt: <instant>}` for a resume only where that read names the pause; else `chat-binding-unknown`
-  and nothing is sent). These are always a card the owner confirms. A start or stop the team's state rules out is
+  for a pause, `{pausedAt: <instant>}` for a resume; a console that does not name the pause yet gets no resume card,
+  `chat-binding-unknown`). These are always a card the owner confirms. What the team's state already rules out is
   refused locally in the console's own reasons; `chat-command-refused` reasons are put into words with the console's
   buttons. The thread marks the owner's own command words (`card.owner_command`, `lifted_pause`, `command_refused`).
 - **Refusals.** A refused `chat act` wrote nothing, the reply neither: stderr says why and the PM tells the owner

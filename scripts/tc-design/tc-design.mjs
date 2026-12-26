@@ -79,7 +79,10 @@ var DESIGN_ICONS = [
   "flag",
   "gauge",
   "decisions",
-  "hourglass"
+  "hourglass",
+  "file",
+  "image",
+  "download"
 ];
 var TEXT = { kind: "text" };
 var BOOL = { kind: "bool" };

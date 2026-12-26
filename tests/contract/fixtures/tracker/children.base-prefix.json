@@ -1,0 +1,31 @@
+{
+  "route": "POST /api/v1/projects/:slug/jobs/:id/children",
+  "as": {
+    "kind": "job",
+    "role": "orchestrator",
+    "items": []
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/jobs/{job}/children",
+    "body": {
+      "role": "dev",
+      "items": [12],
+      "base": "main",
+      "branchPrefix": "feature"
+    }
+  },
+  "response": {
+    "status": 422,
+    "body": {
+      "type": "https://team-console/problems/child-base-prefix",
+      "title": "Invalid request",
+      "status": 422,
+      "instance": "request-id",
+      "detail": "base main takes branchPrefix hotfix only, and base stage takes branchPrefix fix only",
+      "field": "base",
+      "base": "main",
+      "branchPrefix": "feature"
+    }
+  }
+}

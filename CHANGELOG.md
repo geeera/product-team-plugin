@@ -30,6 +30,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   be merged from a local session, and ends with `next: owner`. Its `<ROLE>: no verdict that can be checked as posted`
   entries are no longer read as a missing review, which was requested again on later steps and runs. A review that
   is really missing while the history is readable is requested as before. Migration: none.
+- **Console lock moved to team-console `9cac05cb` (team-console#1553 slice 3).** The tracker fixtures are re-copied:
+  the chat's run control (`chat.run-proposed`, `chat.run-start-off`, `chat.command-receipt`), the refusals of a step's
+  children (`children.*`) and of a pull request link (`pr-links.branch-item`), and the gate's golden files. The
+  vendored `tc-design` build follows the same lock. Migration: none.
 - **Clearer gate messages (team-console#1556).** A role without a countable verdict is asked to `post a new one`, also
   when it never had one. An edit history that cannot be read says to try again first. `pr --help` says that `pr reviews`
   outside a rework job prints reviews unchecked. Migration: none.

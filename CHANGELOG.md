@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.17.0
+
+The PM chat proposes to start, stop, pause and resume the team as cards the owner confirms, agents open the files the
+owner attached, and every job skill takes its end marker from a script (team-console#1553, team-console#1555,
+team-console#1567). In a console job `pr` and `backlog` now refuse `--body`: a project whose own job instructions use
+it must switch to `--body-file -`. A runner needs this release before it may allow `backlog marker` and `files`.
+
 - **The PM chat makes cards to start, stop, pause and resume the team (team-console#1553 slice 3).** `chat act`
   takes `run.start`, `run.stop`, `team.pause` and `team.resume` with only `kind:`, `authorised-by:` and `reply:`;
   the script reads the team from the console just before it posts and binds the card to what it read (the idle team

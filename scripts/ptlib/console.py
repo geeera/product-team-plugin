@@ -916,7 +916,7 @@ def _texts(value: Any) -> bool:
 
 
 def _is_own_verdict(value: Any) -> bool:
-    return isinstance(value, dict) and value.get("verdict") in ("approved", "changes-requested") \
+    return isinstance(value, dict) and value.get("verdict") in VERDICTS \
         and is_sha(value.get("head_sha")) and (value.get("base") is None or isinstance(value.get("base"), str)) \
         and isinstance(value.get("body"), str) and isinstance(value.get("created_at"), str)
 

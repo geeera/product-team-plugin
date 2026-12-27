@@ -92,8 +92,9 @@ class ReviewCommandsTest(CommandListTestCase):
         self.assertEqual(reads, set(jc.GIT_READS))
 
     def test_the_refused_commands_are_named_and_never_allowed(self):
-        self.check_refused_paragraph(["PR merge", "PR push", "PR update-branch", "PR request-reviews", "B move",
-                                      "B dispatch", "B label", "B create", "git checkout", "git fetch", "npm", "npx"])
+        self.check_refused_paragraph(["PR gate", "PR reviews", "PR list", "PR merge", "PR push", "PR update-branch",
+                                      "PR request-reviews", "B list", "B move", "B dispatch", "B label", "B create",
+                                      "git diff", "git checkout", "git fetch", "npm", "npx"])
 
     def test_the_head_is_read_never_checked_out_or_run(self):
         flat = " ".join(self.text.split())

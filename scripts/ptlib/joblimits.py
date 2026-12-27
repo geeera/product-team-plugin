@@ -203,10 +203,13 @@ def task_job(opening: bool = False) -> Optional[Dict[str, Any]]:
 
 def rework_of(pr_number: int) -> bool:
     """Whether this is a `task` job, which reads the verdicts on its own item's pull request only: any other number is
-    a JobLimit. False outside a job and for every other kind. An unreadable job or link raises ConsoleError."""
+    a JobLimit, and so is a `review` job. False outside a job and for every other kind. An unreadable job or link raises ConsoleError."""
     if not in_job():
         return False
     dto = console.job(console.job_id())
+    if dto["kind"] == "review":
+        raise JobLimit("a review job does not read the pull request's reviews: `pr view` gives its role's own earlier "
+                       "verdicts")
     if dto["kind"] != "task":
         return False
     linked = {row.get("number") for row in console.pr_items(pr_number)["items"]}

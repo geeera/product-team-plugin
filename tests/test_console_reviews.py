@@ -242,7 +242,8 @@ class ReviewSkillTextTest(unittest.TestCase):
         self.assertNotIn("--label release-blocker` when", step)
         review_text = (root / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("files follow-up items", review_text)
-        self.assertIn("head_repo", review_text)
+        for words in ("Never derive one", "no GitHub credential", "A\n  verdict needs all of them", "never call them green"):
+            self.assertIn(words, review_text)
         self.assertIn("head_repo", step)
 
     def test_a_step_stops_on_a_review_history_it_cannot_read(self):

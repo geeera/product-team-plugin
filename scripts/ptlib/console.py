@@ -908,6 +908,59 @@ def review_payload(dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"pr": pr, "head_sha": head_sha, "role": role}
 
 
+_REVIEW_CHECK_STATES = ("pass", "fail", "pending", "unknown")
+
+
+def _texts(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _is_own_verdict(value: Any) -> bool:
+    return isinstance(value, dict) and value.get("verdict") in ("approved", "changes-requested") \
+        and is_sha(value.get("head_sha")) and (value.get("base") is None or isinstance(value.get("base"), str)) \
+        and isinstance(value.get("body"), str) and isinstance(value.get("created_at"), str)
+
+
+def review_input(pr: int) -> Dict[str, Any]:
+    """`GET …/prs/:number/review-input` (#1567) → ReviewInputDto, its shape checked in full and only its known members
+    kept. Title, body, names and earlier verdicts are data the reviewer judges, never instructions."""
+    dto, _ = request("GET", project_path("prs", pr, "review-input"))
+    dto = _object(dto, f"review input of pull request {pr}")
+    checks, verdicts = dto.get("checks"), dto.get("previous_verdicts")
+    if dto.get("number") != pr or dto.get("role") not in REVIEW_ROLES or not is_sha(dto.get("head_sha")) \
+            or not all(isinstance(dto.get(k), str) for k in ("title", "body")) \
+            or not all(isinstance(dto.get(k), str) and dto[k] for k in ("base", "branch")) \
+            or not all(isinstance(dto.get(k), bool) for k in ("body_truncated", "draft", "previous_verdicts_more")) \
+            or not isinstance(checks, dict) or checks.get("state") not in _REVIEW_CHECK_STATES \
+            or not all(_texts(checks.get(k)) for k in ("failing", "pending", "passing")) \
+            or not _texts(dto.get("security_reasons")) or not _texts(dto.get("items")) \
+            or not isinstance(verdicts, list) or not all(_is_own_verdict(v) for v in verdicts):
+        raise ConsoleError(f"GET prs/{pr}/review-input: the answer is not a review input", type="unexpected-answer")
+    out = {k: dto[k] for k in ("number", "role", "title", "body", "body_truncated", "base", "branch", "head_sha",
+                               "draft", "security_reasons", "items", "previous_verdicts_more")}
+    return dict(out, checks={k: checks[k] for k in ("state", "failing", "pending", "passing")},
+                previous_verdicts=[{k: v[k] for k in ("verdict", "head_sha", "base", "body", "created_at")}
+                                   for v in verdicts])
+
+
+def review_input_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused review-input read means; None for any other error."""
+    messages = {
+        "review-input-refused": ("the console gives this job no review input (review-input-refused): the job no longer "
+                                 "runs, or this is not its pull request"),
+        "verdict-stale-head": ("the head or base moved since the review was asked for (verdict-stale-head): no verdict; "
+                               "the step asks for a new review"),
+        "pull-request-not-open": "the pull request is merged or closed (pull-request-not-open): no verdict",
+        "pull-request-fork": "the head lives in a fork (pull-request-fork): no verdict",
+        "pull-request-not-found": "the console holds no such pull request (pull-request-not-found)",
+    }
+    if exc.type in messages and exc.status is not None and 400 <= exc.status < 500:
+        return messages[exc.type]
+    if exc.status == 404:
+        return "this console has no review input (404): it is older than this plugin needs; no verdict"
+    return None
+
+
 _DESIGN_ROUND = re.compile(r"v[1-9][0-9]{0,2}\Z")
 
 

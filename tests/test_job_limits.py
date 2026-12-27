@@ -212,6 +212,7 @@ class EndMarkerTest(JobTestCase):
             with mock.patch.object(pr.gh, "api_list", return_value=[row]):
                 return self.run_cli(pr, "list")[1][0]["title"]
 
+        self.serve_job()
         self.assertEqual((diff(), listed()), ("+TC_END_[hidden]\n", "x TC_END_[hidden]"))
         with outside_a_job():
             self.assertEqual((diff(), listed()), (f"+{self.MARKER}\n", f"x {self.MARKER}"))
@@ -696,10 +697,17 @@ class ReworkReviewsTest(JobTestCase):
         self.assertEqual((code, out), (1, None))
 
     def test_other_kinds_and_a_run_outside_a_job_read_every_review(self):
-        self.serve_job(kind="review", role="qa")
+        self.serve_job(kind="orchestrate", role="orchestrator")
         self.assertEqual(len(self.bodies()), 6)
         with outside_a_job():
             self.assertEqual(len(self.bodies()), 6)
+
+
+    def test_a_review_job_reads_no_reviews(self):
+        self.serve_job(kind="review", role="qa")
+        code, out, err = self.run_cli(pr, "reviews", "57")
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("its role's own earlier verdicts", err)
 
 
 class SkillTextTest(unittest.TestCase):

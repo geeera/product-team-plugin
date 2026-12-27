@@ -102,7 +102,7 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   console holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the
   `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting its
   verdict with `pr review <pr> --commit <head_sha>` — signed by the runner with the job's role key and recorded as
-  a console verdict row, with the GitHub review beside it until Phase 6 (team-console #446) — triaging per
+  a console verdict row and nothing on GitHub (team-console #1567) — triaging per
   `reference/workflow.md` →
   Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
   items; the step that merges the PR or sends it back files `pr follow-ups <pr>` — only from the verdicts the gate

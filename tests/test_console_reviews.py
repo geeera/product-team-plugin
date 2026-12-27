@@ -38,7 +38,7 @@ class RequestReviewsTest(OrchestrationTestCase):
 
     def test_requested_reviews_are_one_job_per_role_on_the_consoles_head(self):
         fx = self.serve("reviews.requested")
-        code, out, err = self.request(fx, "57", "--roles", "qa,reviewer", "--note", fx["request"]["body"]["note"])
+        code, out, err = self.request(fx, "57", "--roles", "qa,reviewer")
         self.assertEqual(code, 0, err)
         self.assertEqual((out["pr"], out["head_sha"], out["roles"]), (57, SHA, ["qa", "reviewer"]))
         self.assertEqual([(j["kind"], j["role"], j["state"]) for j in out["jobs"]],
@@ -48,7 +48,7 @@ class RequestReviewsTest(OrchestrationTestCase):
                                                                         fx["request"]["body"]))
         self.assertRegex(post["headers"]["idempotency-key"], r"^[A-Za-z0-9_-]{8,128}$")
 
-    def test_roles_may_be_space_separated_and_the_note_is_optional(self):
+    def test_roles_may_be_space_separated(self):
         self.fake.on("POST", f"{P}/prs/57/reviews", (201, fixture("reviews.requested")["response"]["body"], {}))
         code, out, _ = self.run_cli(pr, "request-reviews", "57", "--roles", "qa", "reviewer")
         self.assertEqual(code, 0)
@@ -65,7 +65,7 @@ class RequestReviewsTest(OrchestrationTestCase):
     def test_the_invalid_fixture_is_refused_before_any_request(self):
         fx = fixture("reviews.invalid")
         with self.assertRaises(console.ConsoleError) as caught:
-            console.check_review_input(57, fx["request"]["body"]["roles"], None)
+            console.check_review_input(57, fx["request"]["body"]["roles"])
         self.assertEqual(caught.exception.field, fx["response"]["body"]["field"])
         self.assertEqual(caught.exception.detail, fx["response"]["body"]["detail"])
         code, out, err = self.request(fx, "57", "--roles", "dev")
@@ -82,14 +82,15 @@ class RequestReviewsTest(OrchestrationTestCase):
 
     def test_local_input_is_checked_before_any_request(self):
         for argv in (["0", "--roles", "qa"], ["57", "--roles", "qa,qa"], ["57", "--roles", "qa,reviewer,security,qa"],
-                     ["57", "--roles", ","], ["57", "--roles", "qa", "--note", "  "],
-                     ["57", "--roles", "qa", "--note", "x" * 1001]):
+                     ["57", "--roles", ","]):
             with self.subTest(argv=argv):
                 code, out, err = self.run_cli(pr, "request-reviews", *argv)
                 self.assertEqual((code, out, self.fake.seen), (1, None, []))
                 self.assertTrue(err.strip())
-        code, _, _ = self.run_cli(pr, "request-reviews", "x", "--roles", "qa")
-        self.assertEqual((code, self.fake.seen), (2, []))
+        for argv in (["x", "--roles", "qa"], ["57", "--roles", "qa", "--note", "text"]):
+            with self.subTest(argv=argv):
+                code, _, _ = self.run_cli(pr, "request-reviews", *argv)
+                self.assertEqual((code, self.fake.seen), (2, []))
 
     def test_each_refusal_of_the_route_is_one_explained_line(self):
         cases = (
@@ -98,7 +99,6 @@ class RequestReviewsTest(OrchestrationTestCase):
             (problem(409, "pull-request-not-open"), "nothing to review"),
             (problem(409, "job-exists"), "rerun the same request once"),
             (problem(422, "access-source-hosted", field="dispatch"), "switches the access source"),
-            (problem(422, "body-secret", field="note", kind="github-token"), "the note carries a secret"),
         )
         for answer, words in cases:
             with self.subTest(slug=answer[1]["type"]):
@@ -107,6 +107,40 @@ class RequestReviewsTest(OrchestrationTestCase):
                 code, out, err = self.run_cli(pr, "request-reviews", "57", "--roles", "security")
                 self.assertEqual((code, out), (1, None))
                 self.assertIn(words, err)
+                self.assertEqual(err.count("\n"), 1, err)
+
+    def test_a_repeat_the_console_refuses_names_the_role_and_what_to_do(self):
+        fx = self.serve("reviews.repeated")
+        code, out, err = self.request(fx, "57", "--roles", "qa,security")
+        self.assertEqual((code, out), (1, None))
+        self.assertEqual(err, "console: PR #57: no review was requested (review-repeated). On this commit: qa: tries "
+                              "used up, no verdict. Do not ask for these roles again: ask once for the other roles, "
+                              "if any, and name the pull request for the owner\n")
+        self.assertEqual(len(self.fake.seen), 1)
+
+    def test_a_refused_repeat_tells_verdicts_from_used_up_tries(self):
+        cases = (
+            (["qa", "reviewer", "security"], [], "commit: qa, reviewer, security: verdict already given. Do not"),
+            (["reviewer"], ["qa"], "commit: reviewer: verdict already given; qa: tries used up, no verdict. Do not"),
+        )
+        for given, tried, words in cases:
+            with self.subTest(given=given, tried=tried):
+                self.fake.routes = []
+                self.fake.on("POST", f"{P}/prs/57/reviews",
+                             problem(409, "review-repeated", detail="d", verdictGiven=given, triesUsed=tried))
+                code, out, err = self.run_cli(pr, "request-reviews", "57", "--roles", "qa,reviewer,security")
+                self.assertEqual((code, out), (1, None))
+                self.assertIn(words, err)
+
+    def test_a_refused_repeat_without_known_roles_shows_the_consoles_text(self):
+        for extra in ({}, {"verdictGiven": "qa", "triesUsed": None}, {"verdictGiven": ["owner\nqa", 1, ["qa"]]}):
+            with self.subTest(extra=extra):
+                self.fake.routes = []
+                self.fake.on("POST", f"{P}/prs/57/reviews",
+                             problem(409, "review-repeated", detail="the review is not repeated", **extra))
+                code, _, err = self.run_cli(pr, "request-reviews", "57", "--roles", "qa")
+                self.assertEqual(code, 1)
+                self.assertIn("On this commit: the review is not repeated", err)
                 self.assertEqual(err.count("\n"), 1, err)
 
     def test_a_project_still_on_github_exits_3(self):
@@ -199,7 +233,7 @@ class ReviewSkillTextTest(unittest.TestCase):
                 self.assertIn(words, text)
         step = (root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
         for words in ("PR request-reviews", "PR gate", "--method squash", "move N done", "Follow-ups to file",
-                      "B create", "loop bound"):
+                      "B create", "loop bound", "`review-repeated`"):
             with self.subTest(words=words):
                 self.assertIn(words, step)
         self.assertNotIn("Until slice 1c", step)

@@ -122,9 +122,9 @@ first** (the `review` skill derives its target in this order):
        the previous step ended `review` (or `previous_found` is false), all its review children are finished,
        failed, lost or cancelled, and this step has merged nothing and moved nothing back yet → request
        nothing more this step; name every PR still missing a verdict for the owner (`next: owner`).
-     Then `PR request-reviews <pr> --roles <roles>` (comma-separated, only the roles above; never a `--note`
-     built from item or PR text), and `B label N +security` when `security` is among them so a rework of the
-     item stays off Fable. The answer's `head_sha` is the head the review jobs are bound to.
+     Then `PR request-reviews <pr> --roles <roles>` (comma-separated, only the roles above), and
+     `B label N +security` when `security` is among them so a rework of the item stays off Fable. The answer's
+     `head_sha` is the head the review jobs are bound to.
 
 **Follow-ups.** A review job cannot create items (the console refuses `B create` to `qa`, `reviewer` and
 `security` jobs, `role-cannot-edit`); the orchestrator job can (`proposed` items). So each verdict ends with
@@ -144,6 +144,10 @@ how many follow-ups were left out and on which PR.
 - `pull-request-not-found` → the console has not synced the PR yet: leave it for a later step.
 - `pull-request-not-open` → it was merged or closed since `PR view`: skip it.
 - `job-exists` → a concurrent request won: rerun the same command once.
+- `review-repeated` → the roles the line names had their review of this commit, and nothing was requested. Do not
+  ask for them again in this step. Ask once for the other roles, without them, and only if there are any. Name the
+  PR for the owner in the summary with one line: which role, and whether it gave a verdict or ran out of tries.
+  With no live review and no child from this step, finish with `next: owner`.
 - `review-request-role`, `review-request-invalid`, `pull-request-number` → a bug in this job's setup: stop
   requesting, finish with `next: owner` and quote the line. `access-source-hosted` → the owner's setting:
   `next: owner`.
@@ -195,9 +199,9 @@ Exactly one, the first that holds:
   step runs `PR gate` and merges what passed (step 2). Also when PRs wait only for CI and this step merged,
   moved or requested something: a later step looks again.
 - `next: owner` — what is left needs the owner: a PR whose reviews' edit history could not be read (step 2), a
-  review that ran on the same head and posted nothing (the loop bound of step 2), a PR past its rework rounds, PRs
-  waiting only for CI with no progress in this step, hotfixes, items blocked on `needs:owner`, open questions, a
-  setup problem above.
+  review that ran on the same head and posted nothing (the loop bound of step 2), a review the console does not
+  repeat (`review-repeated`), a PR past its rework rounds, PRs waiting only for CI with no progress in this step,
+  hotfixes, items blocked on `needs:owner`, open questions, a setup problem above.
 - `next: done` — nothing to merge, dispatch or review: the run ends.
 
 When `run.steps` has reached `run.max_steps`, the console ends the run after this step whatever `next` says; say

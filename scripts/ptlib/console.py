@@ -53,10 +53,13 @@ class ConsoleError(RuntimeError):
 
     def __init__(self, detail: str, *, status: Optional[int] = None, type: str = "request-failed",
                  field: Optional[str] = None, reason: Optional[str] = None, kind: Optional[str] = None,
-                 retry_after: Optional[int] = None, cap: Optional[str] = None):
+                 retry_after: Optional[int] = None, cap: Optional[str] = None,
+                 verdict_given: Tuple[str, ...] = (), tries_used: Tuple[str, ...] = ()):
         self.status, self.type, self.detail = status, type, detail
         self.field, self.reason, self.kind, self.retry_after = field, reason, kind, retry_after
         self.cap = cap  # which budget a 409 `chat-action-cap` ran out of: `message` or `job`
+        # the review roles a 409 `review-repeated` refuses, by reason
+        self.verdict_given, self.tries_used = verdict_given, tries_used
         head = " ".join(p for p in (str(status) if status is not None else "", type) if p)
         super().__init__(f"{head}{f' ({field})' if field else ''}: {detail}")
 
@@ -204,11 +207,16 @@ def _problem(status: int, payload: bytes, headers: Dict[str, str], token: str) -
         # One line, always: a console answer must not add lines to what an agent reads as tool output.
         return transport.clip(_CONTROL.sub(" ", _redact(value, token)), limit)
 
+    def roles(name: str) -> Tuple[str, ...]:
+        value = body.get(name)
+        return tuple(role for role in REVIEW_ROLES if role in value) if isinstance(value, list) else ()
+
     kind = (text("type", 200) or "about:blank").rstrip("/").rsplit("/", 1)[-1]
     detail = text("detail", DETAIL_LIMIT) or text("title") or f"HTTP {status}"
     # `reason` names a transition refusal, `kind` the sort of secret a 422 `body-secret` found (never its value).
     return ConsoleError(detail, status=status, type=kind, field=text("field"), reason=text("reason"),
-                        kind=text("kind"), retry_after=retry, cap=text("cap"))
+                        kind=text("kind"), retry_after=retry, cap=text("cap"),
+                        verdict_given=roles("verdictGiven"), tries_used=roles("triesUsed"))
 
 
 @contextlib.contextmanager
@@ -852,7 +860,6 @@ def child_refusal(exc: ConsoleError) -> Optional[str]:
 # Review jobs (team-console #612, `@shared/contracts` job.ts): the orchestrator asks for one `review` job per role on
 # a pull request; the console binds each to the head SHA it holds, never to one the request names.
 REVIEW_ROLES = ("qa", "reviewer", "security")
-REVIEW_NOTE_MAX_LENGTH = 1000
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 
@@ -860,7 +867,7 @@ def is_sha(value: Any) -> bool:
     return isinstance(value, str) and bool(_SHA.fullmatch(value))
 
 
-def check_review_input(pr: Any, roles: List[str], note: Optional[str]) -> None:
+def check_review_input(pr: Any, roles: List[str]) -> None:
     """What `checkRequestReviewsInput` accepts, refused here before any request."""
     if not _is_number(pr):
         raise ConsoleError("the pull request is named by its number", type="input-invalid", field="number")
@@ -868,18 +875,14 @@ def check_review_input(pr: Any, roles: List[str], note: Optional[str]) -> None:
             or len(set(roles)) != len(roles):
         raise ConsoleError(f"roles must be distinct roles of {', '.join(REVIEW_ROLES)}", type="input-invalid",
                            field="roles")
-    if note is not None and (not note.strip() or len(note) > REVIEW_NOTE_MAX_LENGTH):
-        raise ConsoleError(f"--note is 1 to {REVIEW_NOTE_MAX_LENGTH} characters, not blank", type="input-invalid",
-                           field="note")
 
 
-def request_reviews(pr: int, roles: List[str], note: Optional[str] = None) -> Dict[str, Any]:
+def request_reviews(pr: int, roles: List[str]) -> Dict[str, Any]:
     """`POST …/prs/:number/reviews` (#612) → {number, head_sha, jobs}: the review jobs of these roles on the head
     the console holds, the live ones a repeat answers included. Only the orchestrator job may ask (the route
     matrix)."""
-    check_review_input(pr, roles, note)
-    dto, _ = request("POST", project_path("prs", pr, "reviews"),
-                     {"roles": roles, **({} if note is None else {"note": note})})
+    check_review_input(pr, roles)
+    dto, _ = request("POST", project_path("prs", pr, "reviews"), {"roles": roles})
     dto = _object(dto, f"reviews of pull request {pr}")
     rows = dto.get("jobs")
     if dto.get("number") != pr or not is_sha(dto.get("headSha")) or not isinstance(rows, list):
@@ -923,6 +926,14 @@ def design_revision_payload(dto: Dict[str, Any]) -> Optional[Dict[str, str]]:
     return {"revision": target["revision"], "round": target["round"]}
 
 
+def _repeated_reviews(exc: ConsoleError) -> str:
+    """The roles a run may not ask again on this head and base (#1636); the request started no review."""
+    reasons = [f"{', '.join(roles)}: {why}" for roles, why in (
+        (exc.verdict_given, "verdict already given"), (exc.tries_used, "tries used up, no verdict")) if roles]
+    return (f"no review was requested (review-repeated). On this commit: {'; '.join(reasons) or exc.detail}. Do not "
+            "ask for these roles again: ask once for the other roles, if any, and name the pull request for the owner")
+
+
 def review_refusal(exc: ConsoleError) -> Optional[str]:
     """What a refused `…/prs/:number/reviews` call means for the step that sent it; None for any other error."""
     if exc.status == 403 and exc.type == "review-request-role":
@@ -939,6 +950,8 @@ def review_refusal(exc: ConsoleError) -> Optional[str]:
     if exc.status == 409 and exc.type == "job-exists":
         return ("a review of this head by one of these roles was requested at the same time (job-exists): rerun "
                 "the same request once to read it")
+    if exc.status == 409 and exc.type == "review-repeated":
+        return _repeated_reviews(exc)
     if exc.status == 422 and exc.type == "access-source-hosted":
         return ("the project runs on GitHub Actions under a subscription access source (access-source-hosted): "
                 "the owner switches the access source to an API key in the console")
@@ -946,8 +959,6 @@ def review_refusal(exc: ConsoleError) -> Optional[str]:
         return "the console does not read this as a pull request number (pull-request-number)"
     if exc.status == 422 and exc.type == "review-request-invalid":
         return f"the console refused the request ({exc.field or 'body'}): {exc.detail}"
-    if exc.status == 422 and exc.type == "body-secret":
-        return f"the note carries a secret ({exc.kind or 'credential'}): remove it — a note never stores a credential"
     return None
 
 
@@ -1079,8 +1090,10 @@ def verdict_refusal(exc: ConsoleError) -> Optional[str]:
                         "review; the step asks for a new review"),
         "verdict-signature": "the signature does not verify (verdict-signature): nothing was recorded",
         "verdict-replay": "this signed verdict was recorded already (verdict-replay): a signature counts once",
-        "verdict-stale-head": ("the head moved after the review (verdict-stale-head): the verdict counts for nothing; "
-                               "the step asks for a review of the new head"),
+        "verdict-given": ("this review job gave its verdict already (verdict-given): it gives one; do not sign or post "
+                          "another"),
+        "verdict-stale-head": ("the head or base moved after the review (verdict-stale-head): the verdict counts for "
+                               "nothing; the step asks for a new review"),
     }
     return messages.get(exc.type) if exc.status is not None and 400 <= exc.status < 500 else None
 

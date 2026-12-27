@@ -36,7 +36,7 @@ PR_GATE = json.loads((Path(__file__).resolve().parent / "contract" / "fixtures" 
 REFUSAL_FIXTURES = ("verdicts.role", "verdicts.not-found", "verdicts.not-open", "verdicts.fork", "verdicts.invalid",
                     "verdicts.not-canonical", "verdicts.body-secret", "verdicts.body", "verdicts.binding",
                     "verdicts.lineage", "verdicts.env", "verdicts.expired", "verdicts.key", "verdicts.signature",
-                    "verdicts.replay", "verdicts.stale-head")
+                    "verdicts.replay", "verdicts.given", "verdicts.stale-head")
 
 
 def review_job(number=5, head=HEAD, role="reviewer", kind="review"):
@@ -150,7 +150,8 @@ class ReviewTest(SocketJobTestCase):
             "verdict-role", "tracker-not-cut-over", "pull-request-not-found", "pull-request-not-open",
             "pull-request-fork", "verdict-invalid", "verdict-not-canonical", "body-secret", "verdict-body",
             "verdict-binding", "verdict-lineage", "verdict-env", "verdict-expired", "verdict-key",
-            "verdict-signature", "verdict-replay", "verdict-stale-head"]))
+            "verdict-signature", "verdict-replay", "verdict-given",
+            "verdict-stale-head"]))
         for slug in slugs + ["tracker-not-cut-over"]:
             with self.subTest(slug=slug):
                 self.assertIsNotNone(console.verdict_refusal(console.ConsoleError("d", status=409, type=slug)))

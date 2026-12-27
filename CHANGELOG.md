@@ -6,6 +6,14 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **A console `review` job reads and answers without GitHub (team-console#1567).** There `pr view`, `checks` and
+  `security-check` print the console's new `GET …/prs/:number/review-input`; `pr diff` (in pages, `--page P`) and
+  `pr files` (now `{merge_base, head_sha, files, not_shown}`) come from the job's clone at the commit it is bound to; `pr
+  review` records the signed verdict row and posts no GitHub review. They take only the job's own pull request, and a
+  refusal is final: no command falls back to GitHub. A review job without a target gives no verdict (the one-release
+  fallback is gone), and `pr reviews` is refused there. The `review` skill drops `PR list`, `PR gate`, `PR reviews`,
+  `B list` and `git diff`. `pr follow-ups` still reads GitHub reviews, so it finds none of these verdicts yet. Nothing changes outside `review` jobs. **Console:** needs team-console#1687. Runner: a review job needs a
+  clone with full history. Migration: none.
 - **The PM can make a resume card, and refuses a pause card for a paused team (team-console#1553).** The console now
   names the pause to the PM's job (team-console#1669), so `chat act` binds `team.resume` to it and `chat progress` says
   who paused. `team.pause` reads the team like the other three kinds: already paused → refused before anything is sent

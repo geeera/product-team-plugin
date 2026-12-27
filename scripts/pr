@@ -9,15 +9,25 @@
   pr diff N            the unified diff (for review)
   pr review N --commit SHA (--body B | --body-file F)
                        a review comment bound to the commit that was reviewed (take SHA from `pr view` before
-                       reviewing). First line exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`.
-                       In a console `review` job also the verdict row (team-console#1105): the verdict must be the
-                       job's target and role (`JobDto.review`), the runner signs it (`/ops/sign-verdict` on
-                       TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`), then the GitHub review is
-                       posted; a refusal of either posts nothing anywhere
+                       reviewing). First line exactly `QA|REVIEW|SECURITY: APPROVED` or `…: CHANGES REQUESTED`
+
+  In a console `review` job `view`, `checks`, `diff`, `files`, `security-check` and `review` never use GitHub
+  (team-console#1567) and take only the job's own pull request (`JobDto.review`):
+  pr view N            the console's `…/prs/N/review-input`: title, body, branches, head sha, checks, security reasons,
+                       item keys and this role's own earlier verdicts
+  pr checks N          its checks; `unknown` (could not all be read) is never a pass
+  pr security-check N  its security reasons
+  pr diff N [--page P] the change from the merge base to the job's commit, out of the clone, in pages
+  pr files N           {merge_base, head_sha, files, not_shown}: every changed path, and those the diff shows no lines of
+  pr review N …        the verdict row alone (team-console#1105): it must be the job's target and role, the runner signs it
+                       (`/ops/sign-verdict` on TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`); a
+                       refusal of either records nothing
+
   pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
                        verdict of each role by the project's reviewing identity that the gate would count, as it
                        was posted, on a PR linked to the job's item; refused when no reviewing identity is
                        configured or the reviews' edit history cannot be read.
+                       Refused in a `review` job.
                        Anywhere else it prints every review as GitHub has it now, checked by nothing: use `pr gate`
                        to see which verdicts count
   pr update-branch N   merge the base into the PR branch on GitHub (no force-push); fails on conflicts
@@ -117,7 +127,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, joblimits, mergetext, project, provenance, review, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, joblimits, mergetext, project, provenance, review, reviewjob, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -695,21 +705,6 @@ VERDICT_ROLES = {"QA": "qa", "REVIEW": "reviewer", "SECURITY": "security"}
 VERDICT_VALUES = {"APPROVED": "approved", "CHANGES REQUESTED": "changes-requested"}
 
 
-def review_target() -> Optional[dict]:
-    """This job's review target (`JobDto.review`) inside a console `review` job; None anywhere else. A review job of
-    a console older than #1102 has none: it posts the GitHub review only, as before (a fallback for one release)."""
-    if not teamconfig.in_job():
-        return None
-    dto = console.job(console.job_id())
-    if dto.get("kind") != "review":
-        return None
-    target = console.review_payload(dto)
-    if target is None:
-        print("pr review: this review job carries no review target (JobDto.review): GitHub review only, no "
-              "verdict row", file=sys.stderr)
-    return target
-
-
 def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> dict:
     """The console channel of a verdict: held to the job's target here, signed by the runner, recorded as a row.
     Exits with the refusal's meaning on any refusal: then nothing is posted anywhere."""
@@ -739,17 +734,35 @@ def record_verdict(repo: str, n: int, commit: str, body: str, target: dict) -> d
 
 
 def post_review(repo: str, n: int, commit: str, body: str) -> dict:
-    """Both channels inside a console review job (owner decision D4: the GitHub review stays beside the row until
-    Phase 6), the verdict row first so a refused one posts nothing; the GitHub review alone anywhere else."""
-    try:
-        target = review_target()
-    except console.ConsoleError as exc:
-        sys.exit(f"pr review: the job could not be read ({_cause(exc)}): no verdict posted")
-    row = record_verdict(repo, n, commit, body, target) if target is not None else None
+    """The GitHub review of a session; a console `review` job records its verdict in the console instead (`review_job`)."""
     # Verdicts go out as the reviewing account when its token is present (see the owner checklist).
     rv = gh.api(f"repos/{repo}/pulls/{n}/reviews", "POST", {"event": "COMMENT", "body": body, "commit_id": commit},
                 auth=gh.review_token())
-    return {"id": rv["id"], "url": rv.get("html_url"), "verdict_row": row}
+    return {"id": rv["id"], "url": rv.get("html_url"), "verdict_row": None}
+
+
+def review_job(args, target: dict, body: str) -> None:
+    """`pr` in a console `review` job: the clone and the console, never GitHub (ptlib/reviewjob.py). Exits on a refusal."""
+    try:
+        if args.cmd == "review":
+            # The signed row is the verdict; a runner's review job posts no GitHub review (owner decision, #1567).
+            out({"verdict_row": record_verdict(gh.repo(), args.number, args.commit, body, target)})
+            return
+        data = reviewjob.read_input(target)
+        if args.cmd == "view":
+            out(data)
+        elif args.cmd == "checks":
+            out(data["checks"])
+        elif args.cmd == "security-check":
+            out({"required": bool(data["security_reasons"]), "reasons": data["security_reasons"]})
+        elif args.cmd == "files":
+            out(reviewjob.files(data))
+        else:
+            sys.stdout.write(reviewjob.diff_page(data, 1 if args.page is None else args.page))
+    except console.ConsoleError as exc:
+        sys.exit(f"pr {args.cmd}: {console.review_input_refusal(exc) or _cause(exc)}")
+    except (gh.GhError, ValueError) as exc:
+        sys.exit(f"pr {args.cmd}: {exc}")
 
 
 def review_context(role: str) -> dict:
@@ -1062,7 +1075,8 @@ def main() -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create"); c.add_argument("--base", required=True); c.add_argument("--head", required=True)
     c.add_argument("--title", required=True); c.add_argument("--body"); c.add_argument("--body-file")
-    for name in ("view", "checks", "diff", "reviews", "update-branch", "files", "security-check", "gate",
+    d = sub.add_parser("diff"); d.add_argument("number", type=int); d.add_argument("--page", type=int)
+    for name in ("view", "checks", "reviews", "update-branch", "files", "security-check", "gate",
                  "follow-ups"):
         sub.add_parser(name).add_argument("number", type=int)
     lp = sub.add_parser("link-pr"); lp.add_argument("number", type=int); lp.add_argument("--item")
@@ -1095,6 +1109,21 @@ def main() -> None:
         joblimits.check_arguments(sys.argv[1:])
     except joblimits.JobLimit as exc:
         sys.exit(f"pr {args.cmd}: {exc}")
+    if args.cmd in reviewjob.COMMANDS and joblimits.in_job():
+        try:
+            body = body_arg(args) if args.cmd == "review" else ""  # its own refusals come before any request
+            target = reviewjob.target(args.number)
+        except console.ConsoleError as exc:
+            sys.exit(f"pr {args.cmd}: the job could not be read ({_cause(exc)}): nothing was done")
+        except joblimits.JobLimit as exc:
+            sys.exit(f"pr {args.cmd}: {exc}")
+        if target is not None:
+            review_job(args, target, body)
+            return
+    else:
+        body = None
+    if args.cmd == "diff" and args.page is not None:
+        sys.exit("pr diff: --page is for a console review job; elsewhere the whole diff is printed")
     if args.cmd == "review-context":  # needs no repository: it reads only the console's team config
         out(review_context(args.role))
         return
@@ -1123,7 +1152,7 @@ def main() -> None:
             sys.stdout.write(joblimits.shown(gh.raw(f"repos/{repo}/pulls/{args.number}",
                                                     "application/vnd.github.diff")))
         elif args.cmd == "review":
-            out(post_review(repo, args.number, args.commit, body_arg(args)))
+            out(post_review(repo, args.number, args.commit, body_arg(args) if body is None else body))
         elif args.cmd == "reviews":
             out([{"author": (r.get("user") or {}).get("login"), "at": r.get("submitted_at"),
                   "commit_id": r.get("commit_id"), "body": r.get("body") or ""}

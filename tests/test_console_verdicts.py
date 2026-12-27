@@ -99,7 +99,7 @@ class ReviewTest(SocketJobTestCase):
     def serve_job(self, **target):
         self.fake.on("GET", f"{P}/jobs/{JOB}", (200, review_job(**target), {}))
 
-    def test_a_review_job_signs_records_the_row_and_posts_the_github_review(self):
+    def test_a_review_job_signs_and_records_the_row_and_posts_nothing_on_github(self):
         fx = fixture("verdicts.recorded")
         self.serve_job()
         answer = signed()
@@ -117,8 +117,7 @@ class ReviewTest(SocketJobTestCase):
         row = self.posts(fx["request"]["path"])[0]
         self.assertEqual(set(row["body"]), set(fx["request"]["body"]))
         self.assertEqual(row["body"], dict(answer, body=BODY))  # the runner's answer unchanged, the hashed body
-        api.assert_called_once_with(f"repos/{REPO}/pulls/5/reviews", "POST",
-                                    {"event": "COMMENT", "body": BODY, "commit_id": HEAD}, auth=None)
+        api.assert_not_called()
 
     def test_each_refusal_of_the_verdicts_route_is_explained_and_nothing_else_is_posted(self):
         for name in REFUSAL_FIXTURES:
@@ -141,7 +140,7 @@ class ReviewTest(SocketJobTestCase):
                 self.assertIn(console.verdict_refusal(console.ConsoleError(
                     answer["detail"], status=fx["response"]["status"], type=slug, field=answer.get("field"),
                     kind=answer.get("kind"), reason=answer.get("reason"))), err)
-                api.assert_not_called()  # a refused row posts no GitHub review either
+                api.assert_not_called()  # never GitHub
 
     def test_every_route_slug_has_a_meaning(self):
         slugs = [fixture(n)["response"]["body"]["type"].rsplit("/", 1)[-1] for n in REFUSAL_FIXTURES]
@@ -202,7 +201,7 @@ class ReviewTest(SocketJobTestCase):
     def test_the_verdict_must_be_the_jobs_own(self):
         self.serve_job()
         cases = (("5", HEAD, "QA: APPROVED\n\nx", "a qa verdict on #5"),
-                 ("6", HEAD, BODY, "on #6"),
+                 ("6", HEAD, BODY, "reviews PR #5, not #6"),
                  ("5", HEAD_57, BODY, f"at {HEAD_57}"),
                  ("5", HEAD, "Looks fine.\nREVIEW: APPROVED", "the first line must be exactly"))
         for number, commit, body, words in cases:
@@ -225,21 +224,21 @@ class ReviewTest(SocketJobTestCase):
         self.assertEqual((code, out["verdict_row"]), (0, None), err)
         self.assertEqual([s["path"] for s in self.fake.seen], [f"{P}/jobs/{JOB}"])
         api.assert_called_once()
-        with mock.patch.dict(os.environ, dict.fromkeys(pr.teamconfig.JOB_ENV, "")):
+        with mock.patch.dict(os.environ, dict.fromkeys((*pr.teamconfig.JOB_ENV, "TC_JOB_ID"), "")):
             self.fake.seen = []
             code, out, _, api = self.review()
         self.assertEqual((code, out["verdict_row"], self.fake.seen), (0, None, []))
         api.assert_called_once()
 
-    def test_a_review_job_without_a_target_posts_the_github_review_only(self):
+    def test_a_review_job_without_a_target_gives_no_verdict(self):
         job = review_job()
         del job["review"]  # a console older than #1102
         self.fake.on("GET", f"{P}/jobs/{JOB}", (200, job, {}))
         code, out, err, api = self.review()
-        self.assertEqual((code, out["verdict_row"]), (0, None))
-        self.assertIn("no verdict row", err)
+        self.assertEqual((code, out), (1, None))
+        self.assertIn("names no pull request, head and role of its own", err)
         self.assertEqual(self.posts("/ops/sign-verdict"), [])
-        api.assert_called_once()
+        api.assert_not_called()
 
     def test_an_unreadable_job_posts_nothing(self):
         self.fake.on("GET", f"{P}/jobs/{JOB}", problem(503, "unavailable"))

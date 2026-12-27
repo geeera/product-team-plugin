@@ -36,12 +36,11 @@ ORCHESTRATE = {
 }
 
 # Reads at the pull request's head that the Claude CLI allows without a rule.
-GIT_READS = {"git show": True, "git grep": True, "git diff": True, "git log": True}
+GIT_READS = {"git show": True, "git grep": True, "git log": True}
 
 REVIEW = {
-    **entries(PR, any_arguments=("view", "diff", "files", "checks", "gate", "reviews", "list", "review-context",
-                                 "security-check", "review")),
-    **entries(B, exact=("job", "marker"), any_arguments=("show", "list")),
+    **entries(PR, any_arguments=("view", "diff", "files", "checks", "review-context", "security-check", "review")),
+    **entries(B, exact=("job", "marker"), any_arguments=("show",)),
 }
 
 TASK = {

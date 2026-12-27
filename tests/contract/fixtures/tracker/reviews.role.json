@@ -19,7 +19,7 @@
       "title": "Forbidden",
       "status": 403,
       "instance": "request-id",
-      "detail": "Reviews of a pull request are requested by the orchestrator job",
+      "detail": "Reviews of a pull request are requested by the owner and the orchestrator job",
       "reason": "qa"
     }
   }

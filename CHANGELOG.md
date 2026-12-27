@@ -11,6 +11,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   who paused. `team.pause` reads the team like the other three kinds: already paused → refused before anything is sent
   (`team-already-paused`). A console before #1669 still gets a pause card and no resume card. Console lock moved to
   team-console `0ecf2fc1`: the `orchestration.*` tracker fixtures; the `tc-design` build is unchanged. Migration: none.
+- **A run ends its step when the console does not repeat a review (team-console#1677).** The console gives a run each
+  review once per head and base (team-console#1636) and answers `review-repeated`. `pr request-reviews` now names the
+  roles that gave a verdict and those out of tries, and `orchestrate` does not ask for them again: it asks once for the
+  other roles, names the PR for the owner and ends with `next: owner` when nothing else is running. `pr review`
+  words `verdict-given`. `pr request-reviews` has no `--note` any more: the console takes roles alone, and no skill
+  sent one. Console lock moved to team-console `e8047d70`: the `reviews.*` and `verdicts.*` tracker fixtures and the
+  `tc-design` renderer. Migration: none.
 
 ## 0.17.0
 

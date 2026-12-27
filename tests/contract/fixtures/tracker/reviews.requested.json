@@ -9,8 +9,7 @@
     "method": "POST",
     "path": "/api/v1/projects/tc/prs/57/reviews",
     "body": {
-      "roles": ["qa", "reviewer"],
-      "note": "Touches auth/: look at the session cookie."
+      "roles": ["qa", "reviewer"]
     }
   },
   "response": {

@@ -22,7 +22,7 @@
       "title": "Conflict",
       "status": 409,
       "instance": "request-id",
-      "detail": "The pull request moved past the reviewed head; review it again"
+      "detail": "The pull request moved past the reviewed head or base; review it again"
     }
   }
 }

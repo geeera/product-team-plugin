@@ -1167,8 +1167,9 @@ def _pull_request_row(dto: Any) -> Dict[str, Any]:
             or not all(isinstance(dto.get(k), str) and dto[k] for k in ("headRef", "baseRef", "url")) \
             or not isinstance(dto.get("title"), str) or dto.get("ci") not in CI_STATES:
         raise ConsoleError("the answer holds no pull request", type="unexpected-answer")
-    return {"number": dto["number"], "title": dto["title"], "url": dto["url"], "state": dto["state"],
-            "draft": dto["draft"], "base": dto["baseRef"], "head": dto["headRef"], "head_sha": dto["headSha"]}
+    return {"number": dto["number"], "title": _gate_text(dto["title"]), "url": _gate_text(dto["url"]),
+            "state": dto["state"], "draft": dto["draft"], "base": _gate_text(dto["baseRef"]),
+            "head": _gate_text(dto["headRef"]), "head_sha": dto["headSha"]}
 
 
 def pull_request(pr: int) -> Dict[str, Any]:

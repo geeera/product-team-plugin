@@ -249,6 +249,8 @@ class LinkPrTest(ScriptTestCase):
     def link(self, *argv, pull=PULL, role=("dev", [1])):
         with mock.patch.object(pr.gh, "repo", return_value="acme/tc"), \
                 mock.patch.object(pr.gh, "api", return_value=pull), as_job(stand_in(*role)), \
+                mock.patch.object(pr.console, "job_id", return_value="the job"), \
+                mock.patch.object(pr.console, "job", return_value={"kind": "task"}), \
                 mock.patch.dict(os.environ, {"TC_CONSOLE_URL": CONSOLE}):
             return self.run_cli(pr, "link-pr", "57", *argv)
 

@@ -20,8 +20,9 @@ feature/<issue>-<slug> ──PR──▶ dev ──cut 2 days before demo──�
   `security` (or cannot be read: it fails closed).
   Every verdict must be on the current head commit, and the gate counts a verdict only as it was posted: it reads
   each review's edit history through GitHub's GraphQL API (see [Review gate](#review-gate-proportional-reviews)).
-  The orchestrator merges (squash) and moves the issue
-  `status:qa` → `status:done`; the developer who wrote it never does. Branch operations (stage cut, release,
+  The orchestrator of a slot or a local session merges (squash) and moves the issue
+  `status:qa` → `status:done`; the developer who wrote it never does. A console run's `orchestrate` step merges nothing:
+  the owner does. Branch operations (stage cut, release,
   back-merges) and the self-update PR merge with `--ci-only`.
 - `stage` is cut from `dev` two days before the sprint milestone's due date (the demo). After the cut only
   `fix/*` PRs targeting `stage` are allowed; each fix is back-merged `stage` → `dev` by a PR.

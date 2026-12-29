@@ -10,8 +10,9 @@ from . import console, joblimits
 KIND = "orchestrate"
 # The `pr` commands a step has here; the console holds everything they print.
 COMMANDS = ("list", "view", "gate")
-# The other commands about an open pull request: refused in a step before any request to GitHub.
-REFUSED = ("checks", "diff", "files", "security-check", "review", "reviews", "follow-ups", "merge", "update-branch")
+# Refused in a step before any request to GitHub. `create` and `push` are not here: `joblimits.task_job` refuses them.
+REFUSED = ("checks", "diff", "files", "security-check", "review", "reviews", "follow-ups", "merge", "update-branch",
+           "link-pr", "git-identity")
 
 
 def is_step(dto: Dict[str, Any]) -> bool:

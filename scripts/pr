@@ -30,8 +30,9 @@
   pr gate N            the console's gate whatever `gate_source` says: also the failing and pending checks (`ci`, 20 names
                        of each, `more` counts the rest) and `mergeable`: `clean`, `conflict` or `unknown`. A conflict
                        does not make `passed` false
-                       `checks`, `diff`, `files`, `security-check`, `review`, `reviews`, `follow-ups`, `merge` and
-                       `update-branch` are refused there: the owner merges
+                       `checks`, `diff`, `files`, `security-check`, `review`, `reviews`, `follow-ups`, `merge`,
+                       `update-branch`, `link-pr`, `git-identity`, `create` and `push` are refused there: the owner
+                       merges
 
   pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
                        verdict of each role by the project's reviewing identity that the gate would count, as it

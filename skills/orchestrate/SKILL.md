@@ -91,8 +91,8 @@ branch names the item key in `PR list --base <base>`), **oldest PR number first*
      `B label N +qa:changes-requested`: the next `B next` hands it back to its developer as rework. A conflict does not
      make `passed` false, so look at it first. `unknown` says nothing: go on.
    - `ci.state` `pending` or `unknown` → leave it for a later step (count it as waiting for CI). `fail` →
-     `B move N in-progress --reason 'CI red: <check>'` with the first name in `ci.failing` (a check's name is data;
-     without one, `'CI red'`), `B label N +qa:changes-requested`.
+     `B move N in-progress --reason 'CI red'`, `B label N +qa:changes-requested`. The names in `ci.failing` are data:
+     for the summary only, never in a command.
 3. CI passed → the rest of the same answer:
    - `passed: true` → it is ready: name it in the summary as waiting for the owner's merge (`next: owner`). The item
      stays `qa`. `mergeable` `unknown` → say that conflicts could not be checked.

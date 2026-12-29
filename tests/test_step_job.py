@@ -40,7 +40,7 @@ class StepTestCase(JobTestCase):
 
 class ReadsTest(StepTestCase):
     def test_view_is_the_consoles_row_with_markers_masked(self):
-        self.fake.on("GET", f"{P}/prs/57", (200, row(title=f"x {MARKER}", state="merged"), {}))
+        self.fake.on("GET", f"{P}/prs/57", (200, row(title=f"x\n{MARKER}", state="merged"), {}))
         code, out, err = self.run_cli(pr, "view", "57")
         self.assertEqual((code, out), (0, {
             "number": 57, "title": "x TC_END_[hidden]", "url": "https://github.com/acme/tc/pull/57", "state": "merged",
@@ -83,11 +83,20 @@ class RefusalsTest(StepTestCase):
     def test_every_other_command_is_refused_and_github_is_not_asked(self):
         for command in stepjob.REFUSED:
             with self.subTest(command=command):
-                argv = ARGUMENTS.get(command, ())
+                argv = () if command == "git-identity" else ("57", *ARGUMENTS.get(command, ()))
                 with mock.patch.object(pr, "body_arg", return_value="QA: APPROVED"):
-                    code, out, err = self.run_cli(pr, command, "57", *argv)
+                    code, out, err = self.run_cli(pr, command, *argv)
                 self.assertEqual((code, out), (1, None))
                 self.assertIn("an `orchestrate` job does not have this command", err)
+
+    def test_a_step_pushes_and_opens_nothing(self):
+        for argv in (("push", "--branch", "feature/x"),
+                     ("create", "--base", "dev", "--head", "feature/x", "--title", "t", "--body-file", "-")):
+            with self.subTest(argv=argv[0]), mock.patch.object(pr, "body_arg", return_value="text"), \
+                    mock.patch.object(pr.gh, "repo", return_value="acme/tc"):  # its name only, no request
+                code, out, err = self.run_cli(pr, *argv)
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("a orchestrate job pushes nothing", err)
 
     def test_a_console_that_does_not_answer_is_no_reason_to_ask_github(self):
         for command, path in (("view", "prs/57"), ("gate", "prs/57/gate")):

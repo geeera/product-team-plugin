@@ -17,6 +17,14 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   `gate`, `merge`, `reviews`, `follow-ups`, `update-branch`, `link-pr` and `git-identity` read the job from the
   console first and stop when it does not answer. Nothing else changes outside a job. **Console:** the check names and
   `mergeable` need team-console#1709; an older console gives `unknown` and no names. Migration: none.
+
+## 0.18.0
+
+A console `review` job reads its pull request and answers without GitHub, the PM chat can propose to resume a paused
+team, and a run no longer asks again for a review it already has (team-console#1567, team-console#1553,
+team-console#1677). A console must have team-console#1687 deployed before it uses this release for review jobs, and a
+runner needs this release before it may allow `review` or `task` jobs. No migration.
+
 - **A console `review` job reads and answers without GitHub (team-console#1567).** There `pr view`, `checks` and
   `security-check` print the console's new `GET …/prs/:number/review-input`; `pr diff` (in pages, `--page P`) and `pr
   files` (now `{merge_base, head_sha, files, not_shown}`) come from the job's clone at the commit it is bound to; `pr

@@ -53,24 +53,25 @@ def _commit(rev: str) -> Optional[str]:
 
 
 def merge_base(data: Dict[str, Any]) -> str:
-    """The commit the pull request's changes start from. Refused unless the clone holds the head on the pull request's
-    branch and the base branch: the verdict would otherwise be about other code."""
-    head = _commit(data["head_sha"])
+    """The commit the pull request's changes start from, as the console names it: this clone's own base branch may stand
+    elsewhere. Refused unless the clone holds the head on the pull request's branch and that commit in its history: the
+    verdict would otherwise be about other code."""
+    head, start = _commit(data["head_sha"]), data["merge_base"]
     if head != data["head_sha"]:
         raise joblimits.JobLimit(f"this clone does not hold the commit {data['head_sha']}")
-    branch, base = (_commit(f"refs/remotes/origin/{name}") for name in (data["branch"], data["base"]))
-    if branch is None or _git("merge-base", "--is-ancestor", head, branch).returncode != 0:
+    branch = _commit(f"refs/remotes/origin/{data['branch']}")
+    if branch is None or not _holds(branch, head):
         raise joblimits.JobLimit(f"the commit {head} is not on this clone's origin/{data['branch']}")
-    if base is None:
-        raise joblimits.JobLimit(f"this clone has no origin/{data['base']}")
-    proc = _git("merge-base", base, head)
-    sha = proc.stdout.decode("ascii", "replace").strip()
-    if proc.returncode != 0 or not console.is_sha(sha):
-        raise joblimits.JobLimit(f"this clone has no commit that origin/{data['base']} and {head} share: a review job "
-                                 "needs the full history")
-    if sha == head:
-        raise joblimits.JobLimit(f"origin/{data['base']} of this clone already holds {head}: there is no change to review")
-    return sha
+    if start == head:
+        raise joblimits.JobLimit(f"{data['base']} already holds {head}: there is no change to review")
+    if _commit(start) != start or not _holds(head, start):
+        raise joblimits.JobLimit(f"this clone does not hold {start}, where the change starts, in the history of {head}: "
+                                 "a review job needs the full history")
+    return start
+
+
+def _holds(commit: str, ancestor: str) -> bool:
+    return _git("merge-base", "--is-ancestor", ancestor, commit).returncode == 0
 
 
 def _diff(start: str, head: str, *options: str) -> str:

@@ -34,7 +34,7 @@ token, model and time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR`
   PR review <pr> --commit <head_sha> --body-file - <<'TC_END_XXXXXXXXXXXXXXXXXXXX'
   git show <head_sha>:<path>
   git grep <pattern> <head_sha>
-  git log origin/<base>..<head_sha>
+  git log <merge_base>..<head_sha>
   ```
   `TC_END_XXXXXXXXXXXXXXXXXXXX`: the end marker. Right before each command that has one, run `B marker` and copy
   the `marker` it prints, character by character, into the `<<'…'` and onto the last line. One marker per command:
@@ -46,7 +46,7 @@ token, model and time limit. `B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`, `PR`
 - **The PR's code is read, never run.** The job never checks out the PR head and never runs its code, its tests or
   its build: the clone stays on the commit the runner gave it, and its files (Read) are that commit's, not the
   PR's. Read the PR's files with `git show <head_sha>:<path>`, search them with `git grep <pattern> <head_sha>`,
-  see its commits with `git log`. Behaviour is judged from CI (`PR checks`) and the evidence in the PR body.
+  see its commits with `git log`, from the `merge_base` that `PR view` prints. Behaviour is judged from CI (`PR checks`) and the evidence in the PR body.
 - **No subagents: no Agent tool.** You are the reviewer: do the agent's procedure yourself, in this session.
 - **No `runlog`, no GitHub Issues calls, nothing else on GitHub.** This job has no GitHub credential. Items are the console's (`B`); `PR` takes the change
   from the clone and everything else about the pull request from the console. When either refuses, there is no other way

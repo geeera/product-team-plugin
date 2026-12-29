@@ -17,6 +17,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   `gate`, `merge`, `reviews`, `follow-ups`, `update-branch`, `link-pr` and `git-identity` read the job from the
   console first and stop when it does not answer. Nothing else changes outside a job. **Console:** the check names and
   `mergeable` need team-console#1709; an older console gives `unknown` and no names. Migration: none.
+- **A console `review` job takes the start of the change from the console (team-console#1567).** `pr diff` and `pr files`
+  begin at the `merge_base` that `GET …/prs/:number/review-input` names, `pr view` prints it, and the base branch of the
+  job's clone no longer matters. **Console:** a console whose answer has no `merge_base` is refused, so deploy it before
+  this release is used for review jobs. Migration: none.
 
 ## 0.18.0
 

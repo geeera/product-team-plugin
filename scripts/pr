@@ -23,6 +23,17 @@
                        (`/ops/sign-verdict` on TC_RUNNER_SOCKET), the console records it (`POST …/prs/N/verdicts`); a
                        refusal of either records nothing
 
+  In a console `orchestrate` job `list`, `view` and `gate` read the console alone, never GitHub (team-console#1567):
+  pr list [--base B] [--state open|closed|all]
+                       the console's pull requests: number, title, url, state, draft, base, head, head sha
+  pr view N            one of them; `state` is `open`, `closed` or `merged`
+  pr gate N            the console's gate whatever `gate_source` says: also the failing and pending checks (`ci`, 20 names
+                       of each, `more` counts the rest) and `mergeable`: `clean`, `conflict` or `unknown`. A conflict
+                       does not make `passed` false
+                       `checks`, `diff`, `files`, `security-check`, `review`, `reviews`, `follow-ups`, `merge`,
+                       `update-branch`, `link-pr`, `git-identity`, `create` and `push` are refused there: the owner
+                       merges
+
   pr reviews N         review bodies, oldest first. In a console `task` job only what a rework needs: the newest
                        verdict of each role by the project's reviewing identity that the gate would count, as it
                        was posted, on a PR linked to the job's item; refused when no reviewing identity is
@@ -127,7 +138,7 @@ import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import List, Optional  # noqa: E402
 
-from ptlib import checks, console, gh, joblimits, mergetext, project, provenance, review, reviewjob, teamconfig, vendoring  # noqa: E402
+from ptlib import checks, console, gh, joblimits, mergetext, project, provenance, review, reviewjob, stepjob, teamconfig, vendoring  # noqa: E402
 
 
 def out(data) -> None:
@@ -765,6 +776,17 @@ def review_job(args, target: dict, body: str) -> None:
         sys.exit(f"pr {args.cmd}: {exc}")
 
 
+def step(args) -> None:
+    """`pr` in a console `orchestrate` job: the console's answer or a refusal, never GitHub's."""
+    number = getattr(args, "number", None)
+    try:
+        found = stepjob.answer(args.cmd, number, getattr(args, "base", None), getattr(args, "state", "open"))
+    except console.ConsoleError as exc:
+        meaning = console.gate_refusal(exc) if number is not None else None
+        sys.exit(f"pr {args.cmd}: the console did not answer ({meaning or _cause(exc)}): nothing was read")
+    out(found)
+
+
 def review_context(role: str) -> dict:
     """`diff` or `repo` for a reviewing agent, with why. Every doubt reads the whole repository: more context can
     only make a review stricter, so this one read fails towards `repo`, never towards diff-only."""
@@ -1109,16 +1131,26 @@ def main() -> None:
         joblimits.check_arguments(sys.argv[1:])
     except joblimits.JobLimit as exc:
         sys.exit(f"pr {args.cmd}: {exc}")
-    if args.cmd in reviewjob.COMMANDS and joblimits.in_job():
+    if args.cmd == "merge":
         try:
-            body = body_arg(args) if args.cmd == "review" else ""  # its own refusals come before any request
-            target = reviewjob.target(args.number)
+            joblimits.check_merge(args.method, args.ci_only)
+        except joblimits.JobLimit as exc:
+            sys.exit(str(exc))
+    if args.cmd in {*reviewjob.COMMANDS, *stepjob.COMMANDS, *stepjob.REFUSED} and joblimits.in_job():
+        try:
+            # Refusals of the arguments themselves come before any request.
+            body = body_arg(args) if args.cmd == "review" else None
+            job = console.job(console.job_id())
+            target = reviewjob.target(args.number, job) if args.cmd in reviewjob.COMMANDS else None
+            if stepjob.is_step(job):
+                step(args)
+                return
         except console.ConsoleError as exc:
             sys.exit(f"pr {args.cmd}: the job could not be read ({_cause(exc)}): nothing was done")
         except joblimits.JobLimit as exc:
             sys.exit(f"pr {args.cmd}: {exc}")
         if target is not None:
-            review_job(args, target, body)
+            review_job(args, target, body or "")
             return
     else:
         body = None
@@ -1182,7 +1214,6 @@ def main() -> None:
             else:
                 print("no team app configured: commits keep this machine's git identity", file=sys.stderr)
         elif args.cmd == "merge":
-            joblimits.check_merge(args.method, args.ci_only)
             info = view(repo, args.number)
             if args.ci_only:
                 head_repo = ((gh.api(f"repos/{repo}/pulls/{args.number}").get("head") or {}).get("repo") or {}).get("full_name")

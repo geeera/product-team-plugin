@@ -6,6 +6,18 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **A console `orchestrate` step reads pull requests from the console and merges nothing (team-console#1567).** There
+  `pr list` and `pr view` print the console's rows, and `pr gate` is the console's gate whatever `gate_source` says,
+  with no request to GitHub: a console that does not answer ends the command. `pr checks`, `diff`, `files`,
+  `security-check`, `review`, `reviews`, `follow-ups`, `merge`, `update-branch`, `link-pr` and `git-identity` are
+  refused there. The `orchestrate` skill names the pull requests that passed and ends with `next: owner`; the owner
+  merges, and a later step moves the item to `done`. It files no follow-ups from verdicts and points to them instead.
+  In every kind of job and session `pr gate` from the console now also gives `mergeable` (`clean`, `conflict`,
+  `unknown`) and the failing and pending checks in `ci`, at most 20 names of each. In the other kinds of job `list`,
+  `gate`, `merge`, `reviews`, `follow-ups`, `update-branch`, `link-pr` and `git-identity` read the job from the
+  console first and stop when it does not answer. Nothing else changes outside a job. **Console:** the check names and
+  `mergeable` need team-console#1709; an older console gives `unknown` and no names. Migration: none.
+
 ## 0.18.0
 
 A console `review` job reads its pull request and answers without GitHub, the PM chat can propose to resume a paused

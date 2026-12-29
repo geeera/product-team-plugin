@@ -483,7 +483,7 @@ class DesignFilesTest(JobTestCase):
 
 
 class MergeOptionsTest(JobTestCase):
-    """P2: a job merges the way the orchestrate step does."""
+    """P2: a job merges one way only, and a step not at all (test_step_job)."""
 
     def test_other_options_are_refused_before_anything_is_read(self):
         for argv in (("--method", "merge"), ("--method", "rebase"), ("--method", "squash", "--ci-only"),
@@ -495,7 +495,8 @@ class MergeOptionsTest(JobTestCase):
         self.api.assert_not_called()
         self.assertEqual(self.fake.seen, [])
 
-    def test_the_steps_own_merge_still_reaches_the_gate(self):
+    def test_another_kinds_merge_still_reaches_the_gate(self):
+        self.serve_job(kind="slot-dev", role="dev")
         info = {"number": 5, "base": "dev", "head": "feature/tc-412-x", "head_sha": "a" * 40, "head_repo": REPO}
         with mock.patch.object(pr, "view", return_value=info), \
                 mock.patch.object(pr, "gate", return_value={"passed": False, "missing": ["QA"]}) as gate:
@@ -697,7 +698,7 @@ class ReworkReviewsTest(JobTestCase):
         self.assertEqual((code, out), (1, None))
 
     def test_other_kinds_and_a_run_outside_a_job_read_every_review(self):
-        self.serve_job(kind="orchestrate", role="orchestrator")
+        self.serve_job(kind="slot-qa", role="qa")
         self.assertEqual(len(self.bodies()), 6)
         with outside_a_job():
             self.assertEqual(len(self.bodies()), 6)

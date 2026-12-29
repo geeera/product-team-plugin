@@ -75,11 +75,14 @@ class OrchestrateCommandsTest(CommandListTestCase):
         self.check_aliases()
 
     def test_the_refused_commands_are_named_and_never_allowed(self):
-        self.check_refused_paragraph(["PR review", "PR push", "PR commit", "PR create", "B ask", "B decide",
-                                      "B comment", "runlog", "npx", "git fetch"])
+        self.check_refused_paragraph(["PR merge", "PR checks", "PR reviews", "PR follow-ups", "PR review", "PR push",
+                                      "PR commit", "PR create", "B create", "B ask", "B decide", "B comment", "runlog",
+                                      "npx", "git fetch"])
 
-    def test_text_goes_on_standard_input_under_a_marker_the_script_made(self):
-        self.check_here_documents()
+    def test_the_owner_merges_and_a_conflict_is_looked_at_before_passed(self):
+        flat = " ".join(self.text.split())
+        self.assertIn("**Nothing is merged here.** The owner merges.", flat)
+        self.assertLess(flat.index("`mergeable` `conflict` →"), flat.index("`passed: true` →"))
 
 
 class ReviewCommandsTest(CommandListTestCase):

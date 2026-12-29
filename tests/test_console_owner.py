@@ -129,7 +129,8 @@ class SecurityCheckTest(ScriptTestCase):
 
     def check(self, pull=PULL, files=("docs/a.md",), number=57):
         with mock.patch.object(pr.gh, "repo", return_value="acme/tc"), \
-                mock.patch.object(pr.reviewjob, "target", return_value=None), \
+                mock.patch.object(pr.console, "job_id", return_value="the job"), \
+                mock.patch.object(pr.console, "job", return_value={"kind": "slot-qa"}), \
                 mock.patch.object(pr.gh, "api", return_value=dict(pull, number=number)), \
                 mock.patch.object(pr, "changed_files", return_value=list(files)), \
                 mock.patch.object(pr, "view", return_value={"base": "dev"}), \
@@ -248,6 +249,8 @@ class LinkPrTest(ScriptTestCase):
     def link(self, *argv, pull=PULL, role=("dev", [1])):
         with mock.patch.object(pr.gh, "repo", return_value="acme/tc"), \
                 mock.patch.object(pr.gh, "api", return_value=pull), as_job(stand_in(*role)), \
+                mock.patch.object(pr.console, "job_id", return_value="the job"), \
+                mock.patch.object(pr.console, "job", return_value={"kind": "task"}), \
                 mock.patch.dict(os.environ, {"TC_CONSOLE_URL": CONSOLE}):
             return self.run_cli(pr, "link-pr", "57", *argv)
 

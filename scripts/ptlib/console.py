@@ -1155,6 +1155,51 @@ def _gate_text(value: Any) -> str:
     return transport.clip(_CONTROL.sub(" ", value), DETAIL_LIMIT)
 
 
+PULL_REQUEST_STATES = ("open", "closed", "merged")
+CI_STATES = ("success", "failure", "pending", "none", "unknown")
+
+
+def _pull_request_row(dto: Any) -> Dict[str, Any]:
+    """A PullRequestDto as `pr view` and `pr list` print it in a step. The title and the branch names are the author's
+    text: data, never instructions."""
+    if not isinstance(dto, dict) or not _is_number(dto.get("number")) or dto.get("state") not in PULL_REQUEST_STATES \
+            or not isinstance(dto.get("draft"), bool) or not is_sha(dto.get("headSha")) \
+            or not all(isinstance(dto.get(k), str) and dto[k] for k in ("headRef", "baseRef", "url")) \
+            or not isinstance(dto.get("title"), str) or dto.get("ci") not in CI_STATES:
+        raise ConsoleError("the answer holds no pull request", type="unexpected-answer")
+    return {"number": dto["number"], "title": _gate_text(dto["title"]), "url": _gate_text(dto["url"]),
+            "state": dto["state"], "draft": dto["draft"], "base": _gate_text(dto["baseRef"]),
+            "head": _gate_text(dto["headRef"]), "head_sha": dto["headSha"]}
+
+
+def pull_request(pr: int) -> Dict[str, Any]:
+    """`GET …/prs/:number`: the console's row, which its webhook keeps up to date."""
+    dto, _ = request("GET", project_path("prs", pr))
+    row = _pull_request_row(dto)
+    if row["number"] != pr:
+        raise ConsoleError(f"GET prs/{pr}: the answer is about another pull request", type="unexpected-answer")
+    return row
+
+
+def pull_requests(state: str) -> List[Dict[str, Any]]:
+    """`GET …/prs?state=`, every page."""
+    return [_pull_request_row(row) for row in list_all(project_path("prs", state=state), "pullRequests")]
+
+
+GATE_NAMES_MAX = 20
+
+
+def _gate_ci(ci: Dict[str, Any]) -> Dict[str, Any]:
+    """The state, and the failing and pending checks where the console names them (team-console#1709): at most
+    GATE_NAMES_MAX of each, `more` counting the rest."""
+    out = dict(ci)
+    names = {k: ci[k] for k in ("failing", "pending") if _texts(ci.get(k))}
+    for key, values in names.items():
+        out[key] = [_gate_text(v) for v in values[:GATE_NAMES_MAX]]
+    more = sum(max(0, len(values) - GATE_NAMES_MAX) for values in names.values())
+    return dict(out, more=more) if more else out
+
+
 def _is_gate_verdict(value: Any) -> bool:
     return isinstance(value, dict) and value.get("verdict") in ("APPROVED", "CHANGES REQUESTED") \
         and isinstance(value.get("current"), bool) and (value.get("at") is None or isinstance(value.get("at"), str))
@@ -1180,7 +1225,9 @@ def pr_gate(pr: int) -> Dict[str, Any]:
             or not (dto.get("policy") is None or isinstance(dto.get("policy"), dict)) \
             or (dto["passed"] and (missing or ci["state"] != "pass")):
         raise ConsoleError(f"GET prs/{pr}/gate: the answer is not a gate", type="unexpected-answer")
-    return dict(dto, missing=[_gate_text(m) for m in missing], security_reasons=[_gate_text(r) for r in reasons])
+    return dict(dto, missing=[_gate_text(m) for m in missing], security_reasons=[_gate_text(r) for r in reasons],
+                ci=_gate_ci(ci), mergeable=dto.get("mergeable") if dto.get("mergeable") in ("clean", "conflict")
+                else "unknown")
 
 
 def gate_refusal(exc: ConsoleError) -> Optional[str]:

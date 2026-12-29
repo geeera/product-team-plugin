@@ -29,10 +29,8 @@ CHAT = {**entries(CH, exact=("unanswered", "progress", "reply --body-file -"), a
 CHAT_SKILL = {**CHAT, f"{CH} act --body-file -": False}
 
 ORCHESTRATE = {
-    **entries(PR, any_arguments=("view", "checks", "gate", "list", "reviews", "follow-ups", "merge",
-                                 "request-reviews")),
-    **entries(B, exact=("job", "next", "marker"), any_arguments=("children", "list", "show", "move", "label", "link", "create",
-                                                      "dispatch")),
+    **entries(PR, any_arguments=("view", "gate", "list", "request-reviews")),
+    **entries(B, exact=("job", "next"), any_arguments=("children", "list", "show", "move", "label", "link", "dispatch")),
 }
 
 # Reads at the pull request's head that the Claude CLI allows without a rule.

@@ -71,13 +71,15 @@ def merge_base(data: Dict[str, Any]) -> str:
     if proc.returncode != 0 or not console.is_sha(sha):
         raise joblimits.JobLimit(f"this clone has no commit that origin/{data['base']} and {head} share: a review job "
                                  "needs the full history")
+    if sha == head:
+        raise joblimits.JobLimit(f"origin/{data['base']} of this clone already holds {head}: there is no change to review")
     return sha
 
 
 def _diff(start: str, head: str, *options: str) -> str:
     proc = _git(*_DIFF, *options, start, head, "--")
     if proc.returncode != 0:
-        raise gh.GhError(f"git diff: {proc.stderr.decode(errors='replace').strip()[:200]}")
+        raise gh.GhError(f"git diff: {' '.join(proc.stderr.decode(errors='replace').split())[:200]}")
     return proc.stdout.decode("utf-8", "replace")
 
 

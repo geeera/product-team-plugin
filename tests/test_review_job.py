@@ -222,6 +222,9 @@ class RefusalsTest(CloneTestCase):
             other = self.git("commit-tree", "-m", "other", f"{self.start}^{{tree}}")
             self.git("update-ref", "refs/remotes/origin/dev", other)
             self.refused("needs the full history", ("files", "diff"))
+        with self.subTest("the base already holds the commit"):
+            self.git("update-ref", "refs/remotes/origin/dev", self.head)
+            self.refused("there is no change to review", ("files", "diff"))
         with self.subTest("no such commit"):
             self.head = "c" * 40
             self.fake.routes.clear()

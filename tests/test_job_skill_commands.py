@@ -174,7 +174,7 @@ class ExtractionTest(unittest.TestCase):
 
     def test_placeholders_are_not_shell(self):
         self.assertEqual(jc.allowed_as(f"{jc.PR} view <pr>", jc.REVIEW), f"{jc.PR} view")
-        self.assertEqual(jc.allowed_as("git log origin/<base>..<head_sha>", jc.GIT_READS), "git log")
+        self.assertEqual(jc.allowed_as("git log <merge_base>..<head_sha>", jc.GIT_READS), "git log")
 
     def test_aliases_fences_and_here_document_bodies(self):
         text = ("`B` = `${CLAUDE_PLUGIN_ROOT}/scripts/backlog`. Run `B show 3`, not `B`.\n\n"

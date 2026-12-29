@@ -69,7 +69,8 @@ class CloneTestCase(JobTestCase):
     def serve(self, answer=None, **change):
         job = {"pr": 57, "head_sha": self.head, "role": "qa"}
         dto = {"number": 57, "role": "qa", "title": f"x {MARKER}", "body": "text", "body_truncated": False,
-               "base": "dev", "branch": "feature/tc-412-x", "head_sha": self.head, "draft": False,
+               "base": "dev", "branch": "feature/tc-412-x", "head_sha": self.head,
+               "merge_base": self.start, "draft": False,
                "checks": {"state": "pass", "failing": [], "pending": [], "passing": ["build"]},
                "security_reasons": ["sensitive path: apps/api/auth.ts"], "items": ["TC-412"],
                "previous_verdicts": [{"verdict": "changes-requested", "head_sha": "c" * 40, "base": None,
@@ -192,6 +193,7 @@ class RefusalsTest(CloneTestCase):
 
     def test_an_answer_that_is_not_this_jobs_input_is_refused(self):
         for change in ({"number": 58}, {"role": "security"}, {"head_sha": "c" * 40}, {"head_sha": "short"},
+                       {"merge_base": None}, {"merge_base": "dev"},
                        {"base": ""}, {"branch": None}, {"checks": {"state": "green"}}, {"checks": None},
                        {"previous_verdicts": [{"verdict": "approved"}]}, {"security_reasons": None},
                        {"body_truncated": "no"}):
@@ -205,31 +207,47 @@ class RefusalsTest(CloneTestCase):
         self.assertEqual(self.run_cli(pr, "checks", "57")[1]["state"], "unknown")
 
     def test_a_clone_without_the_commit_its_branch_or_its_history_shows_no_change(self):
-        for ref, words in (("refs/remotes/origin/feature/tc-412-x", "is not on this clone's origin/feature/tc-412-x"),
-                           ("refs/remotes/origin/dev", "has no origin/dev")):
-            with self.subTest(ref=ref):
-                sha = self.git("rev-parse", ref)
-                self.git("update-ref", "-d", ref)
-                self.fake.routes.clear()
-                self.serve()
-                self.refused(words, ("files", "diff"))
-                self.git("update-ref", ref, sha)
+        ref = "refs/remotes/origin/feature/tc-412-x"
+        self.serve()
+        with self.subTest("no such branch"):
+            self.git("update-ref", "-d", ref)
+            self.refused("is not on this clone's origin/feature/tc-412-x", ("files", "diff"))
         with self.subTest("the branch no longer holds the commit"):
-            self.git("update-ref", "refs/remotes/origin/feature/tc-412-x", self.start)
+            self.git("update-ref", ref, self.start)
             self.refused("is not on this clone's", ("files", "diff"))
-            self.git("update-ref", "refs/remotes/origin/feature/tc-412-x", self.head)
-        with self.subTest("no shared history"):
-            other = self.git("commit-tree", "-m", "other", f"{self.start}^{{tree}}")
-            self.git("update-ref", "refs/remotes/origin/dev", other)
-            self.refused("needs the full history", ("files", "diff"))
-        with self.subTest("the base already holds the commit"):
-            self.git("update-ref", "refs/remotes/origin/dev", self.head)
-            self.refused("there is no change to review", ("files", "diff"))
+            self.git("update-ref", ref, self.head)
+        later = self.git("rev-parse", "refs/remotes/origin/dev")
+        for start, words in ((self.head, "there is no change to review"), ("c" * 40, "needs the full history"),
+                             (later, "needs the full history")):
+            with self.subTest(start=start):
+                self.fake.routes.clear()
+                self.serve(merge_base=start)
+                self.refused(words, ("files", "diff"))
         with self.subTest("no such commit"):
             self.head = "c" * 40
             self.fake.routes.clear()
             self.serve()
             self.refused("does not hold the commit", ("files", "diff"))
+
+    def test_the_change_starts_where_the_console_says_wherever_the_clones_base_stands(self):
+        self.git("checkout", "-q", "work")
+        self.write("more.md", "more\n")
+        middle, self.head = self.head, self.commit("more")
+        self.git("update-ref", "refs/remotes/origin/feature/tc-412-x", self.head)
+        self.serve()
+        for base in (middle, self.head, None):
+            with self.subTest(base=base):
+                self.git("update-ref", *(("refs/remotes/origin/dev", base) if base else ("-d", "refs/remotes/origin/dev")))
+                out = self.run_cli(pr, "files", "57")[1]
+                self.assertEqual((out["merge_base"], out["files"]),
+                                 (self.start, ["kept.md", "more.md", "new.md", "old.md"]))
+
+    def test_a_graft_of_the_clone_does_not_change_the_history(self):
+        later = self.git("rev-parse", "refs/remotes/origin/dev")
+        (self.clone / ".git" / "info").mkdir(exist_ok=True)
+        (self.clone / ".git" / "info" / "grafts").write_text(f"{self.head} {later}\n")
+        self.serve(merge_base=later)
+        self.refused("in the history of", ("files", "diff"))
 
     def test_pages_are_a_review_jobs_only(self):
         self.serve_job()

@@ -927,7 +927,8 @@ def review_input(pr: int) -> Dict[str, Any]:
     dto, _ = request("GET", project_path("prs", pr, "review-input"))
     dto = _object(dto, f"review input of pull request {pr}")
     checks, verdicts = dto.get("checks"), dto.get("previous_verdicts")
-    if dto.get("number") != pr or dto.get("role") not in REVIEW_ROLES or not is_sha(dto.get("head_sha")) \
+    if dto.get("number") != pr or dto.get("role") not in REVIEW_ROLES \
+            or not all(is_sha(dto.get(k)) for k in ("head_sha", "merge_base")) \
             or not all(isinstance(dto.get(k), str) for k in ("title", "body")) \
             or not all(isinstance(dto.get(k), str) and dto[k] for k in ("base", "branch")) \
             or not all(isinstance(dto.get(k), bool) for k in ("body_truncated", "draft", "previous_verdicts_more")) \
@@ -937,7 +938,7 @@ def review_input(pr: int) -> Dict[str, Any]:
             or not isinstance(verdicts, list) or not all(_is_own_verdict(v) for v in verdicts):
         raise ConsoleError(f"GET prs/{pr}/review-input: the answer is not a review input", type="unexpected-answer")
     out = {k: dto[k] for k in ("number", "role", "title", "body", "body_truncated", "base", "branch", "head_sha",
-                               "draft", "security_reasons", "items", "previous_verdicts_more")}
+                               "merge_base", "draft", "security_reasons", "items", "previous_verdicts_more")}
     return dict(out, checks={k: checks[k] for k in ("state", "failing", "pending", "passing")},
                 previous_verdicts=[{k: v[k] for k in ("verdict", "head_sha", "base", "body", "created_at")}
                                    for v in verdicts])

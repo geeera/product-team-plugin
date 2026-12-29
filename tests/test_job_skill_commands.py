@@ -121,7 +121,14 @@ class TaskCommandsTest(CommandListTestCase):
 
     def test_the_refused_commands_are_named_and_never_allowed(self):
         self.check_refused_paragraph(["PR merge", "PR review", "B create", "B dispatch", "npm install", "npm run",
-                                      "npx", "node", "curl", "gh", "git push", "git config", "git -c", "mkdir", "rm"])
+                                      "npx", "node", "curl", "gh", "git checkout", "git push", "git config", "git -c", "mkdir", "rm"])
+
+    def test_the_files_the_runner_closes_are_named(self):
+        flat = " ".join(self.text.split())
+        for path in (".git", ".gitmodules", ".claude/", "CLAUDE.md", ".mcp.json", ".npmrc", ".husky/", ".vscode/",
+                     ".github/", ".product-team/"):
+            with self.subTest(path=path):
+                self.assertIn(f"`{path}`", flat.split("Files this job does not change", 1)[1].split("**No subagents", 1)[0])
 
     def test_a_new_dependency_ends_blocked(self):
         flat = " ".join(self.text.split())

@@ -26,6 +26,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   words `verdict-given`. `pr request-reviews` has no `--note` any more: the console takes roles alone, and no skill
   sent one. Console lock moved to team-console `e8047d70`: the `reviews.*` and `verdicts.*` tracker fixtures and the
   `tc-design` renderer. Migration: none.
+- **The `task` skill spells git and nx the way the runner's list does (team-console#1567).** A branch starts with `git
+  switch -c`, also in a rework; `git merge --no-edit`, `add`, `rm` and `mv` take `--` before their names; nx runs `lint`,
+  `typecheck`, `test`, `build`, `e2e`, `run-many -t` and `affected -t`. The skill names the files such a job leaves alone
+  (`.claude/`, `CLAUDE.md`, `.github/`, `.product-team/`, `.npmrc` and the like): an item that needs one ends `blocked`. The
+  runner still starts no `task` job. Migration: none.
 
 ## 0.17.0
 

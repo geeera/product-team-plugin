@@ -45,8 +45,9 @@ REVIEW = {
 
 TASK = {
     "npm ci": False,
-    "npx --no-install nx": True,
-    **{f"git {name}": True for name in ("checkout", "merge", "add", "rm", "mv")},
+    **{f"npx --no-install nx {name}": True for name in ("run-many -t", "affected -t", "lint", "typecheck", "test", "build",
+                                                        "e2e")},
+    **{f"git {name}": True for name in ("switch -c", "merge --no-edit --", "add --", "rm --", "mv --")},
     **entries(PR, any_arguments=("commit", "push", "create", "link-pr", "view", "checks", "reviews")),
     **entries(B, exact=("job", "next", "marker"), any_arguments=("show", "move", "comment")),
 }

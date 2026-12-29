@@ -4,6 +4,7 @@ GitHub credential, and what the clone holds is the commit the verdict names, not
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from typing import Any, Dict, List, Optional
 
@@ -42,8 +43,9 @@ def read_input(target_: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
+    """git on the history as it was fetched: no replaced objects and no grafts of this clone."""
     return subprocess.run(["git", "--no-pager", "--no-replace-objects", *args], capture_output=True, check=False,
-                          env=gh.child_env())
+                          env=gh.child_env(GIT_GRAFT_FILE=os.devnull))
 
 
 def _commit(rev: str) -> Optional[str]:

@@ -242,6 +242,13 @@ class RefusalsTest(CloneTestCase):
                 self.assertEqual((out["merge_base"], out["files"]),
                                  (self.start, ["kept.md", "more.md", "new.md", "old.md"]))
 
+    def test_a_graft_of_the_clone_does_not_change_the_history(self):
+        later = self.git("rev-parse", "refs/remotes/origin/dev")
+        (self.clone / ".git" / "info").mkdir(exist_ok=True)
+        (self.clone / ".git" / "info" / "grafts").write_text(f"{self.head} {later}\n")
+        self.serve(merge_base=later)
+        self.refused("in the history of", ("files", "diff"))
+
     def test_pages_are_a_review_jobs_only(self):
         self.serve_job()
         self.assertIn("--page is for a console review job", self.diff("--page", "2")[1])

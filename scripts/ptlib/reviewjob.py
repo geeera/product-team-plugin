@@ -18,13 +18,10 @@ _DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative"
          "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/")
 
 
-def target(number: int) -> Optional[Dict[str, Any]]:
-    """`{pr, head_sha, role}` of this console `review` job; None outside a job and for any other kind. A review job
-    without a target, or asked about another pull request, is refused: what it reviews comes from its job alone, and a
-    job without a GitHub credential must never fall back to GitHub. ConsoleError when the job is unreadable."""
-    if not joblimits.in_job():
-        return None
-    dto = console.job(console.job_id())
+def target(number: int, dto: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """`{pr, head_sha, role}` of the console `review` job `dto`; None for any other kind. A review job without a target,
+    or asked about another pull request, is refused: what it reviews comes from its job alone, and a job without a
+    GitHub credential must never fall back to GitHub."""
     if dto.get("kind") != "review":
         return None
     found = console.review_payload(dto)

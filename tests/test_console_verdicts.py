@@ -59,7 +59,8 @@ def signed(number=5, head=HEAD, role="reviewer", verdict="approved", body=BODY, 
 
 def gate_dto(gate_source="console", passed=True, head=HEAD_57, **change):
     """A GateDto: the first `pr-gate.json` scenario as the console answers it (#1103), on a full head SHA."""
-    body = dict(copy.deepcopy(PR_GATE["cases"][0]["output"]), head_sha=head, source="console", gate_source=gate_source)
+    body = dict(copy.deepcopy(PR_GATE["cases"][0]["output"]), head_sha=head, source="console", gate_source=gate_source,
+                mergeable="unknown")
     if not passed:
         body.update(passed=False, missing=["REVIEW: changes requested"],
                     verdicts=dict(body["verdicts"], REVIEW={"verdict": "CHANGES REQUESTED", "current": True,
@@ -84,6 +85,11 @@ class SocketJobTestCase(RunnerSocketTest, ScriptTestCase):
     test_requests_go_through_the_unix_socket = None
     test_a_missing_socket_is_an_error_without_the_token = None
     test_a_socket_open_to_every_user_or_not_a_socket_is_refused = None
+
+    def serve_kind(self, kind="slot-dev", role="dev"):
+        row = dict(copy.deepcopy(fixture("children.list")["response"]["body"]["jobs"][0]), id=JOB, kind=kind, role=role,
+                   state="running")
+        self.fake.on("GET", f"{P}/jobs/{JOB}", (200, row, {}))
 
     def posts(self, path):
         return [s for s in self.fake.seen if s["method"] == "POST" and s["path"] == path]
@@ -283,6 +289,7 @@ class GateTest(SocketJobTestCase):
 
     def reset(self):
         self.fake.routes = []
+        self.serve_kind()
         self.serve_team_config()
         self.fake.on("POST", self.EVENTS, (200, {"lastSeq": 1, "capped": False}, {}))
 
@@ -397,6 +404,7 @@ class MergeTest(SocketJobTestCase):
 
     def setUp(self):
         super().setUp()
+        self.serve_kind()
         self.serve_team_config()
         self.fake.on("POST", f"/api/v1/runner/jobs/{JOB}/events", (200, {"lastSeq": 1, "capped": False}, {}))
 
@@ -434,6 +442,7 @@ class MergeTest(SocketJobTestCase):
                              ({"head_sha": HEAD}, f"the head moved from {HEAD_57} to {HEAD}")):
             with self.subTest(moved=moved):
                 self.fake.routes = []
+                self.serve_kind()
                 self.serve_team_config()
                 self.fake.on("GET", f"{P}/prs/57/gate", (200, gate_dto(), {}))
                 code, _, err, puts = self.merge([], moved=moved)
@@ -442,6 +451,7 @@ class MergeTest(SocketJobTestCase):
                 self.assertEqual(puts, [])
         # The console judged another base than GitHub shows now: the pin refuses as well.
         self.fake.routes = []
+        self.serve_kind()
         self.fake.on("GET", f"{P}/prs/57/gate", (200, gate_dto(base="stage"), {}))
         code, _, err, puts = self.merge([])
         self.assertEqual(code, 1)

@@ -82,10 +82,10 @@ A console run replaces the scheduled slot for a project whose owner starts it in
 chain of short jobs, not a session, and none of *Open*/*Close* above applies to it: the console is the run log.
 
 - **Step chain.** The owner's Start (`POST …/orchestration/start`) takes the run lock and queues step 1, an
-  `orchestrate` job (skill `orchestrate`). A step does one pass — read the job and the run, run `pr gate` on
-  each `status:qa` PR (oldest first) and merge what passed (`pr merge --method squash`, `backlog move N done`),
-  send changes-requested PRs back, request the missing verdicts, dispatch developers, write the owner summary —
-  and finishes. It never waits for a child, a review or CI.
+  `orchestrate` job (skill `orchestrate`). A step does one pass — read the job and the run, run `pr gate` on each
+  `status:qa` PR (oldest first) and name what passed for the owner, who merges (a step never does; a PR the owner
+  merged since gets `backlog move N done`), send changes-requested PRs back, request the missing verdicts, dispatch
+  developers, write the owner summary — and finishes. It never waits for a child, a review or CI.
 - **Lock.** `team_state.orchestrate_run_id` is the run; one orchestrator is live per project (the
   `<slug>:orchestrator` dedupe key also covers Run now of a `slot-*` job, so the two never overlap — the console's
   form of `runlog start` → `overlap`). Every step and child carries the run id in its payload.
@@ -96,26 +96,27 @@ chain of short jobs, not a session, and none of *Open*/*Close* above applies to 
   session. The step dispatches first and moves the item `in-progress` once the child exists.
   `backlog children [--previous]` lists them; `--previous` says `first_step` (none before) and `previous_found`
   (false: the step before is past the read budget).
-- **Reviews.** For a green PR whose gate misses a verdict (`<ROLE>: no verdict` or `approved an older commit`)
-  the step runs `pr request-reviews <pr> --roles qa,reviewer,security` (only the missing ones;
-  `POST …/prs/:number/reviews`, #612): one `review` job per role, a child of the step, bound to the head SHA the
-  console holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the
-  `review` skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting its
-  verdict with `pr review <pr> --commit <head_sha>` — signed by the runner with the job's role key and recorded as
-  a console verdict row and nothing on GitHub (team-console #1567) — triaging per
-  `reference/workflow.md` →
-  Review triage and listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create
-  items; the step that merges the PR or sends it back files `pr follow-ups <pr>` — only from the verdicts the gate
-  counts, capped at 5 per verdict and 10 per step, no label from text but `security` on a SECURITY finding —
-  with `backlog create`). It reads the PR's head with git
-  (`git show <sha>:<path>`), never checks it out or runs its code, and never edits, pushes or merges. The step that
-  requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again and
-  merges on a pass. `pr gate` follows the project's `gate_source`: `console` reads the console's gate
-  (`GET …/prs/:number/gate`) and `pr merge` obeys it; `github` (the default) keeps the GitHub-era gate deciding,
-  compares the console's beside it (`gate-shadow: agree|mismatch(<keys>)`, a `notice` on the job's run log) and
-  never passes on a mismatch. **Loop bound:** a review that already ran on the same PR, head and role and posted nothing
-  is not requested again (`next: owner`); while the console sends no review payload on the job, a step after a
-  `review` step whose review jobs all ended requests nothing until it has merged or sent something back.
+- **Reviews.** For a green PR whose gate misses a verdict (`<ROLE>: no verdict` or `approved an older commit`) the
+  step runs `pr request-reviews <pr> --roles qa,reviewer,security` (only the missing ones; `POST
+  …/prs/:number/reviews`, #612): one `review` job per role, a child of the step, bound to the head SHA the console
+  holds, never one the request names; a repeat while they are live answers the live jobs. Each runs the `review`
+  skill: one role on one PR in its own session, following `agents/qa|reviewer|security.md`, posting its verdict with
+  `pr review <pr> --commit <head_sha>` — signed by the runner with the job's role key and recorded as a console
+  verdict row and nothing on GitHub (team-console #1567) — triaging per `reference/workflow.md` → Review triage and
+  listing follow-ups under *Follow-ups to file* in the verdict (a review job may not create items, and a step reads no
+  verdict texts and files none: its summary points to the PR's page in the console; in a local session `pr follow-ups
+  <pr>` lists those of GitHub reviews — only from the verdicts the gate counts, capped at 5 per verdict and 10 per
+  step, no label from text but `security` on a SECURITY finding — with `backlog create`). It reads the PR's head with
+  git (`git show <sha>:<path>`), never checks it out or runs its code, and never edits, pushes or merges. The step
+  that requested them ends `next: review`; the step woken after the last one finishes runs `pr gate` again. In a step
+  `pr list`, `pr view` and `pr gate` read the console alone: its gate (`GET …/prs/:number/gate`) is the answer
+  whatever the project's `gate_source` says, and a console that does not answer is never replaced by GitHub. Outside a
+  step `pr gate` follows `gate_source`: `console` reads the console's gate and `pr merge` obeys it; `github` (the
+  default) keeps the GitHub-era gate deciding, compares the console's beside it (`gate-shadow:
+  agree|mismatch(<keys>)`, a `notice` on the job's run log) and never passes on a mismatch. **Loop bound:** a review
+  that already ran on the same PR, head and role and posted nothing is not requested again (`next: owner`); while the
+  console sends no review payload on the job, a step after a `review` step whose review jobs all ended requests
+  nothing until it has sent something back.
 - **Wake.** The console, not a model, queues the next step when nothing of the run is live: after a child's
   finish (any outcome) or a step's. The step's `metrics.next` steers it: `children` (it dispatched task jobs) or
   `review` (it requested review jobs, or PRs wait for CI after progress) — or a missing value — → another step;

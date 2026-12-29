@@ -232,40 +232,33 @@ class ReviewSkillTextTest(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, text)
         step = (root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8")
-        for words in ("PR request-reviews", "PR gate", "--method squash", "move N done", "Follow-ups to file",
-                      "B create", "loop bound", "`review-repeated`"):
+        for words in ("PR request-reviews", "PR gate", "The owner merges", "move N done", "Follow-ups to file",
+                      "loop bound", "`review-repeated`", "`fork-head` or `head-repository-unknown`"):
             with self.subTest(words=words):
                 self.assertIn(words, step)
         self.assertNotIn("Until slice 1c", step)
         self.assertNotIn("filed the follow-ups itself", step)
-        self.assertIn("PR follow-ups", step)
         self.assertNotIn("--label release-blocker` when", step)
         review_text = (root / "skills" / "review" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("files follow-up items", review_text)
         for words in ("Never derive one", "no GitHub credential", "A\n  verdict needs all of them", "never call them green"):
             self.assertIn(words, review_text)
-        self.assertIn("head_repo", step)
 
-    def test_a_step_stops_on_a_review_history_it_cannot_read(self):
-        # team-console#1600: a console job has no GitHub credential, so GraphQL fails and no verdict can count; a review
-        # requested then would be spent in vain on every step and every run.
+    def test_a_step_takes_the_consoles_gate_and_never_looks_elsewhere(self):
+        # It replaces team-console#1600's stop on GitHub's review history, which a step no longer reads.
         root = Path(__file__).resolve().parents[1]
         step = " ".join((root / "skills" / "orchestrate" / "SKILL.md").read_text(encoding="utf-8").split())
-        rule = step.index("`unchecked_reviews.error` set")
-        self.assertLess(rule, step.index("each `missing` entry `<ROLE>: no verdict`"))
-        self.assertLess(rule, step.index("a `gate-shadow: mismatch(<keys>)` entry"))
-        part = step[rule:step.index("a `gate-shadow: mismatch(<keys>)` entry")]
-        for words in ("Merge nothing, request nothing for this PR", "has to be merged from a local session",
-                      "cannot read GitHub's review history", "`next: owner`",
-                      "`<ROLE>: no verdict that can be checked as posted (…)` are not `<ROLE>: no verdict`"):
+        for words in ("This job has no GitHub credential", "is not worth another way"):
             with self.subTest(words=words):
-                self.assertIn(words, part)
-        self.assertIn("a PR whose reviews' edit history could not be read (step 2)", step)
+                self.assertIn(words, step)
+        for words in ("gate-shadow", "unchecked_reviews"):
+            with self.subTest(words=words):
+                self.assertNotIn(words, step)
 
-    def test_run_protocol_names_the_steps_review_and_merge(self):
+    def test_run_protocol_names_the_steps_review_and_the_owners_merge(self):
         root = Path(__file__).resolve().parents[1]
         text = (root / "reference" / "run-protocol.md").read_text(encoding="utf-8")
-        for words in ("pr request-reviews", "`review` job", "pr gate", "pr merge"):
+        for words in ("pr request-reviews", "`review` job", "pr gate", "the owner, who merges"):
             with self.subTest(words=words):
                 self.assertIn(words, text)
 

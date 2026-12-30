@@ -6,6 +6,12 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The PM opens the files the owner attaches in the chat (team-console#1555).** `chat unanswered` and `chat thread`
+  print the `files` of an owner message, and the new `chat files MESSAGE [FILE...]` fetches that message's pictures,
+  PDF, plain text and video frames for Read. The `pm-chat` skill treats a file as material, never as a request, and
+  describes it in its own words. `files get` and `chat files` also clear part files a killed run left behind, and try
+  once more when the runner has too many files open. **Console:** needs `GET …/chat/messages/:id`; an older one, or a
+  runner that does not allow `chat files`, makes the PM say it could not open the file. Migration: none.
 - **A console `orchestrate` step reads pull requests from the console and merges nothing (team-console#1567).** There
   `pr list` and `pr view` print the console's rows, and `pr gate` is the console's gate whatever `gate_source` says,
   with no request to GitHub: a console that does not answer ends the command. `pr checks`, `diff`, `files`,

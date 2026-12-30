@@ -25,8 +25,9 @@ def entries(script: str, exact=(), any_arguments=()) -> Dict[str, bool]:
 
 CHAT = {**entries(CH, exact=("unanswered", "progress", "reply --body-file -"), any_arguments=("thread",)),
         **entries(B, any_arguments=("show", "list"))}
-# `chat act` is this plugin's addition, which the runner's list must carry before a runner can use it.
-CHAT_SKILL = {**CHAT, f"{CH} act --body-file -": False}
+# `chat act` and `chat files` are this plugin's additions, which the runner's list must carry before a runner can use
+# them.
+CHAT_SKILL = {**CHAT, f"{CH} act --body-file -": False, f"{CH} files": True}
 
 ORCHESTRATE = {
     **entries(PR, any_arguments=("view", "gate", "list", "request-reviews")),

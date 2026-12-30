@@ -13,12 +13,13 @@ import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import console
+from . import console, files as fileslib
 from .console import ConsoleError
 from .markers import MARKER_PREFIX, MASKED_MARKER, mask_markers, new_marker, refuse_marker  # noqa: F401
 
 BODY_MAX_CHARS = 4000
 BODY_MAX_BYTES = 16_384
+ATTACHMENT_ONLY_BODY = "[files]"  # the console's body of a message that is only files
 THREAD_LIMIT = 30  # the last messages are what a follow-up like "yes" refers to
 PAGE_MAX = 100
 RECENT_DAYS = 7
@@ -90,7 +91,46 @@ def _message(row: Any) -> Dict[str, Any]:
     refused = row.get("commandRefused")
     if isinstance(refused, dict) and refused.get("kind") in RUN_KINDS and isinstance(refused.get("reason"), str):
         entry["command_refused"] = {"kind": refused["kind"], "reason": refused["reason"]}
+    if row["authorKind"] == "owner" and row.get("attachments"):
+        entry.update(_files(row["attachments"]))
+        if entry["body"] == ATTACHMENT_ONLY_BODY:
+            entry["body"] = ""
     return entry
+
+
+def _files(rows: Any) -> Dict[str, Any]:
+    """`files` of a message: what is attached, to open with `chat files`. The words are answered even when this list
+    cannot be read."""
+    try:
+        return {"files": [_shown_file(entry) for entry in _file_entries(rows)]}
+    except ConsoleError as exc:
+        return {"files": None, "files_error": str(exc)}
+
+
+def _file_entries(rows: Any) -> List[Dict[str, Any]]:
+    if not isinstance(rows, list):
+        raise ConsoleError("a chat message has no list of files", type="unexpected-answer")
+    return [fileslib.entry_of(row) for row in rows]
+
+
+def _shown_file(entry: Dict[str, Any]) -> Dict[str, Any]:
+    shown = {k: entry[k] for k in ("id", "name", "kind", "size", "state")}
+    if "frames" in entry:
+        shown["frames"] = [{k: f[k] for k in ("id", "at_ms")} for f in entry["frames"] if f["state"] == "ready"]
+    return shown
+
+
+def open_files(message: str, ids: List[str]) -> Dict[str, Any]:
+    """Fetches the files of one owner message (those of `ids`, else all) into the job's own folder, to open with Read:
+    pictures, PDF, text and a video's frames. No id of any other message or task is taken."""
+    dto, _ = console.request("GET", console.project_path("chat", "messages", message))
+    row = dto.get("message") if isinstance(dto, dict) else None
+    if not isinstance(row, dict) or row.get("id") != message or row.get("authorKind") != "owner":
+        raise ConsoleError("the answer is not the owner's message asked for", type="unexpected-answer")
+    entries = _file_entries(row.get("attachments") or [])
+    if not entries:
+        raise ConsoleError("this message has no files", type="message-without-files")
+    return {"message": message, **fileslib.get_readable(entries, ids, "this message")}
 
 
 def _messages(dto: Any, what: str) -> List[Dict[str, Any]]:
@@ -593,6 +633,20 @@ def refusal(exc: ConsoleError) -> Optional[str]:
                         "again, never tell the owner its value"),
     }
     return messages.get(exc.type)
+
+
+def files_refusal(exc: ConsoleError) -> Optional[str]:
+    """What a refused `chat files` means for the turn; None for an error of the job itself, which `refusal` words."""
+    say = "say in the reply that you could not open the file, never guess what it shows"
+    if exc.type in ("owner-only", "not-found"):  # a console without the message's own route
+        return f"this console does not open files from the chat yet: {say}"
+    if exc.type == "message-without-files":
+        return "this message has no files: take the message id and file ids from `chat unanswered` or `chat thread`"
+    if exc.type in ("chat-message-not-found", "file-unknown"):
+        return ("no such message or file in this chat: take the message id and its file ids from `chat unanswered` or "
+                "`chat thread`; files of tasks are not opened here")
+    explained = fileslib.refusal(exc)
+    return None if explained is None else f"{explained}; {say}"
 
 
 # What a refused `chat act` means. Every refusal wrote nothing, the reply included, and each ends in one of these.

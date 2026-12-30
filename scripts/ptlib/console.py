@@ -370,7 +370,10 @@ def download(path: str, size: int, write: Callable[[bytes], Any], restart: Calla
                        DOWNLOAD_IDLE) as (resp, until):
             if resp.status != 200:
                 payload = transport.read_until(resp, until, DOWNLOAD_IDLE, BODY_LIMIT)
-                raise _refused(resp.status, payload, _headers_of(resp), cfg.token)
+                refused = _refused(resp.status, payload, _headers_of(resp), cfg.token)
+                # The job has as many files open as the runner allows: one of them ends soon.
+                raise transport.Retryable(refused) if isinstance(refused, ConsoleError) \
+                    and refused.type == "proxy-file-streams-limit" else refused
             while received <= size:
                 chunk = resp.read1(transport.CHUNK)
                 if not chunk:

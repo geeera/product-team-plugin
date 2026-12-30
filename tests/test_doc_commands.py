@@ -13,10 +13,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = {"backlog", "pr", "runlog", "inbox", "vendor", "demo-page", "sprint-metrics", "slot-context", "design",
            "chat", "files"}
-# Short aliases the skills define: `B` = backlog, `PR` = pr, `D` = demo-page, `DS` = design, `CH` = chat.
-ALIASES = {"B": "backlog", "PR": "pr", "D": "demo-page", "DS": "design", "CH": "chat"}
+# Short aliases the skills define: `B` = backlog, `PR` = pr, `D` = demo-page, `DS` = design, `CH` = chat,
+# `F` = files.
+ALIASES = {"B": "backlog", "PR": "pr", "D": "demo-page", "DS": "design", "CH": "chat", "F": "files"}
 SPAN = re.compile(r"`([^`]+)`")
-CALL = re.compile(r"(?:scripts/([\w-]+)|^(B|PR|DS|CH|D))\s+([a-z][\w-]*)?((?:\s+\S+)*)")
+CALL = re.compile(r"(?:scripts/([\w-]+)|^(B|PR|DS|CH|D|F))\s+([a-z][\w-]*)?((?:\s+\S+)*)")
 
 
 @functools.lru_cache(maxsize=None)

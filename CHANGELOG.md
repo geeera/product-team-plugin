@@ -21,6 +21,11 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
   begin at the `merge_base` that `GET …/prs/:number/review-input` names, `pr view` prints it, and the base branch of the
   job's clone no longer matters. **Console:** a console whose answer has no `merge_base` is refused, so deploy it before
   this release is used for review jobs. Migration: none.
+- **A step takes only a complete answer of the gate (team-console#1567).** `pr gate` from the console refuses an answer
+  whose check names or `missing_codes` are not lists of text, and `pr view` and `pr list` of an `orchestrate` job show
+  an unseen character of a branch name as `?`. The `orchestrate` skill names for the owner an item in `qa` without a
+  pull request, and one whose move to `done` is refused with `not-merged`. The git commands of a `review` job also leave
+  out the clone's commit graph. Migration: none.
 
 ## 0.18.0
 

@@ -81,9 +81,11 @@ launches it, and the console wakes the next step when nothing of the run is live
 
 ## 2. Pull requests awaiting the gate (`status:qa`)
 `B list --status qa` → for each item, its PR (the `pr-linked` event in `B show N`; failing that, the open PR whose head
-branch names the item key in `PR list --base <base>`), **oldest PR number first**:
+branch names the item key in `PR list --base <base>`), **oldest PR number first**. No PR found → name the item for the
+owner (`next: owner`): its work may be merged without a link, and only the owner finishes such an item.
 1. `PR view <pr>` → `state` `merged`: the owner merged it → `B label N -qa:changes-requested` when the item has it, and
-   `B move N done`. `closed` → name it for the owner (`next: owner`). `open` → go on.
+   `B move N done`; refused with `not-merged` → name it for the owner (`next: owner`). `closed` → name it for the owner
+   (`next: owner`). `open` → go on.
 2. `PR gate <pr>`, once per PR and step (each call reads GitHub on the console's side):
    - `missing_codes` with `fork-head` or `head-repository-unknown` → the head is not known to be this repository's:
      request nothing, name it for the owner (`next: owner`).

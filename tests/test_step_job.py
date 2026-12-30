@@ -97,7 +97,7 @@ class ReadsTest(StepTestCase):
                 self.assertIn("(unexpected-answer): nothing was read", err)
 
     def test_an_unseen_character_in_a_branch_name_is_shown(self):
-        for ch in "\u200d\u202e\u00a0\ufe0f\u034f\u180b\u115f\u3164\uffa0\U000e0100":
+        for ch in "\u200d\u202e\u00a0\ufe0f\u034f\u180b\u115f\u3164\uffa0\u2800\U000e0100":
             with self.subTest(ch=hex(ord(ch))):
                 self.fake.on("GET", f"{P}/prs/57", (200, row(headRef=f"feature/tc-4{ch}12-x", baseRef=f"d{ch}ev"), {}))
                 out = self.run_cli(pr, "view", "57")[1]

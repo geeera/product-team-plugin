@@ -1157,14 +1157,15 @@ def _gate_text(value: Any) -> str:
     return transport.clip(_CONTROL.sub(" ", value), DETAIL_LIMIT)
 
 
-_HANGUL_FILLERS = "\u115f\u1160\u3164\uffa0"  # letters by category that show nothing
+# Hangul fillers and the empty Braille pattern: printable by category, yet blank.
+_BLANKS = "\u115f\u1160\u3164\uffa0\u2800"
 
 
 def _branch_text(value: str) -> str:
     """A branch name with every character that shows nothing by itself (spaces other than U+0020, controls, marks) as
     `?`, so it never reads as another name."""
     return _gate_text("".join(
-        ch if ch.isprintable() and unicodedata.category(ch) != "Mn" and ch not in _HANGUL_FILLERS else "?"
+        ch if ch.isprintable() and unicodedata.category(ch) != "Mn" and ch not in _BLANKS else "?"
         for ch in value))
 
 

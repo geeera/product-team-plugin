@@ -43,9 +43,9 @@ def read_input(target_: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _git(*args: str) -> subprocess.CompletedProcess:
-    """git on the history as it was fetched: no replaced objects and no grafts of this clone."""
-    return subprocess.run(["git", "--no-pager", "--no-replace-objects", *args], capture_output=True, check=False,
-                          env=gh.child_env(GIT_GRAFT_FILE=os.devnull))
+    """git on the history as it was fetched: no replaced objects, grafts or commit graph of this clone."""
+    return subprocess.run(["git", "--no-pager", "--no-replace-objects", "-c", "core.commitGraph=false", *args],
+                          capture_output=True, check=False, env=gh.child_env(GIT_GRAFT_FILE=os.devnull))
 
 
 def _commit(rev: str) -> Optional[str]:

@@ -18,6 +18,7 @@ import socket
 import stat
 import sys
 import time
+import unicodedata
 import urllib.parse
 import uuid
 from dataclasses import dataclass, field
@@ -1156,6 +1157,11 @@ def _gate_text(value: Any) -> str:
     return transport.clip(_CONTROL.sub(" ", value), DETAIL_LIMIT)
 
 
+def _branch_text(value: str) -> str:
+    """A branch name with every character that shows nothing as `?`, so it never reads as another name."""
+    return _gate_text("".join("?" if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch for ch in value))
+
+
 PULL_REQUEST_STATES = ("open", "closed", "merged")
 CI_STATES = ("success", "failure", "pending", "none", "unknown")
 
@@ -1169,8 +1175,8 @@ def _pull_request_row(dto: Any) -> Dict[str, Any]:
             or not isinstance(dto.get("title"), str) or dto.get("ci") not in CI_STATES:
         raise ConsoleError("the answer holds no pull request", type="unexpected-answer")
     return {"number": dto["number"], "title": _gate_text(dto["title"]), "url": _gate_text(dto["url"]),
-            "state": dto["state"], "draft": dto["draft"], "base": _gate_text(dto["baseRef"]),
-            "head": _gate_text(dto["headRef"]), "head_sha": dto["headSha"]}
+            "state": dto["state"], "draft": dto["draft"], "base": _branch_text(dto["baseRef"]),
+            "head": _branch_text(dto["headRef"]), "head_sha": dto["headSha"]}
 
 
 def pull_request(pr: int) -> Dict[str, Any]:
@@ -1194,7 +1200,7 @@ def _gate_ci(ci: Dict[str, Any]) -> Dict[str, Any]:
     """The state, and the failing and pending checks where the console names them (team-console#1709): at most
     GATE_NAMES_MAX of each, `more` counting the rest."""
     out = dict(ci)
-    names = {k: ci[k] for k in ("failing", "pending") if _texts(ci.get(k))}
+    names = {k: ci[k] for k in ("failing", "pending") if k in ci}
     for key, values in names.items():
         out[key] = [_gate_text(v) for v in values[:GATE_NAMES_MAX]]
     more = sum(max(0, len(values) - GATE_NAMES_MAX) for values in names.values())
@@ -1221,6 +1227,8 @@ def pr_gate(pr: int) -> Dict[str, Any]:
             or not isinstance(missing, list) or not all(isinstance(m, str) for m in missing) \
             or not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons) \
             or not isinstance(ci, dict) or ci.get("state") not in GATE_CI_STATES \
+            or not all(_texts(ci[k]) for k in ("failing", "pending") if k in ci) \
+            or not _texts(dto.get("missing_codes", [])) \
             or not isinstance(dto.get("base"), str) or not dto["base"] or not is_sha(dto.get("head_sha")) \
             or not (dto.get("why") is None or isinstance(dto.get("why"), dict)) \
             or not (dto.get("policy") is None or isinstance(dto.get("policy"), dict)) \

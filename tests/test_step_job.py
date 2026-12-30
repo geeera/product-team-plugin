@@ -71,6 +71,36 @@ class ReadsTest(StepTestCase):
         self.assertEqual(out["ci"], {"state": "fail", "failing": ["lint TC_END_[hidden]"], "pending": names[:20],
                                      "more": 4})
 
+    def test_mergeable_is_clean_or_conflict_and_anything_else_is_unknown(self):
+        for sent, printed in (("clean", "clean"), ("conflict", "conflict"), ("unknown", "unknown"), ("dirty", "unknown"),
+                              (None, "unknown"), (["clean"], "unknown")):
+            with self.subTest(sent=sent):
+                self.fake.on("GET", f"{P}/prs/57/gate", (200, gate_dto(mergeable=sent), {}))
+                self.assertEqual(self.run_cli(pr, "gate", "57")[1]["mergeable"], printed)
+
+    def test_a_gate_whose_names_or_codes_are_no_texts_is_refused(self):
+        fail = {"state": "fail"}
+        for change in ({"ci": {**fail, "failing": "lint"}}, {"ci": {**fail, "failing": None}},
+                       {"ci": {**fail, "pending": [1]}}, {"missing_codes": "ci-fail"}, {"missing_codes": [None]}):
+            with self.subTest(change=change):
+                self.fake.on("GET", f"{P}/prs/57/gate", (200, gate_dto(**{"passed": False, "ci": fail, **change}), {}))
+                code, out, err = self.run_cli(pr, "gate", "57")
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("(unexpected-answer): nothing was read", err)
+
+    def test_a_pull_request_row_with_an_unknown_ci_is_refused(self):
+        for ci in ("green", None):
+            with self.subTest(ci=ci):
+                self.fake.on("GET", f"{P}/prs/57", (200, row(ci=ci), {}))
+                code, out, err = self.run_cli(pr, "view", "57")
+                self.assertEqual((code, out), (1, None))
+                self.assertIn("(unexpected-answer): nothing was read", err)
+
+    def test_an_unseen_character_in_a_branch_name_is_shown(self):
+        self.fake.on("GET", f"{P}/prs/57", (200, row(headRef="feature/tc-4\u200d12-x", baseRef="d\u202eev"), {}))
+        out = self.run_cli(pr, "view", "57")[1]
+        self.assertEqual((out["head"], out["base"]), ("feature/tc-4?12-x", "d?ev"))
+
     def test_an_older_console_names_no_checks_and_no_mergeability(self):
         dto = gate_dto(passed=False, ci={"state": "fail"})
         del dto["mergeable"]

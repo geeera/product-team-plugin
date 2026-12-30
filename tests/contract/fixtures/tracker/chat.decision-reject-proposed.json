@@ -1,0 +1,63 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/actions",
+    "body": {
+      "kind": "decision.reject",
+      "target": {
+        "item": 1
+      },
+      "binding": {
+        "version": 1,
+        "askId": null,
+        "revision": null
+      },
+      "authorisedBy": "{message}",
+      "clientKey": "action-0001",
+      "reply": "Confirm the reject on the card."
+    }
+  },
+  "response": {
+    "status": 201,
+    "body": {
+      "id": "00000000000000000000000001",
+      "kind": "decision.reject",
+      "target": {
+        "item": 1
+      },
+      "change": {},
+      "text": null,
+      "state": "proposed",
+      "confirmWith": "word",
+      "link": {
+        "itemKey": "TC-1"
+      },
+      "authorisedBy": "00000000000000000000000001",
+      "messageId": "00000000000000000000000001",
+      "jobId": "00000000000000000000000001",
+      "matchedWord": null,
+      "confirmedByMessageId": null,
+      "createdAt": "2026-11-12T10:00:00.000Z",
+      "expiresAt": "2026-11-12T10:00:00.000Z",
+      "endedAt": null,
+      "changedAt": "2026-11-12T10:00:00.000Z",
+      "decision": {
+        "itemKey": "TC-1",
+        "title": "Storage for the exports",
+        "section": "question",
+        "isPlainApprove": false,
+        "ask": null,
+        "questions": [],
+        "reason": "Not this quarter: it does not pay off",
+        "itemBody": null
+      }
+    }
+  }
+}

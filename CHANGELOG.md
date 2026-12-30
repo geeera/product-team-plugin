@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **The PM makes a card for the owner's decision (team-console#1553).** «Одобряю TC-12», «отклоняю TC-12: дорого» or
+  «готово» in the chat becomes a card through `chat act` (`decision.approve`, `decision.reject`, `decision.done`), and the
+  task changes only when the owner confirms it. An approve of a task with options carries `choices: 1a 2b`; a reject's
+  reason is the owner's own message. Releases, designs, money, access and legal questions stay in the console, and the
+  reply says where. The contract lock moves to team-console 9c314504. **Console:** needs team-console#1738 to show the
+  card; one that does not know these kinds refuses them, and the PM sends the owner to the console's own buttons.
+  Migration: none.
 - **The PM opens the files the owner attaches in the chat (team-console#1555).** `chat unanswered` and `chat thread`
   print the `files` of an owner message, and the new `chat files MESSAGE [FILE...]` fetches that message's pictures,
   PDF, plain text and video frames for Read. The `pm-chat` skill treats a file as material, never as a request, and

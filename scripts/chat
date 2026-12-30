@@ -16,12 +16,15 @@
                                 where the next line would join its last item); the same text from the same job is
                                 sent once however often this runs
   chat act --body-file -        one chat action (item.create, item.edit, item.plan, comment.note; run.start,
-                                run.stop, team.pause, team.resume) on standard input, as `name: value` lines (kind,
-                                item, version, authorised-by, sprint, move, item-kind, severity, title; no control
+                                run.stop, team.pause, team.resume; decision.approve, decision.reject, decision.done)
+                                on standard input, as `name: value` lines (kind, item, version, authorised-by,
+                                sprint, move, item-kind, severity, title, choices such as `1a 2b`; no control
                                 character), then the `reply:` block, then a `body:` block, each block line indented
                                 by two spaces. A run or team kind names only kind and authorised-by: the script reads
-                                the team from the console and binds the card to it. The console runs a task action at
-                                once or keeps it as a card for the owner (a run or team action always waits on a
+                                the team from the console and binds the card to it. A decision names item and
+                                version: the script reads the task's open question and options, and the console takes
+                                a reject's reason from the owner's message. The console runs a task action at once or
+                                keeps it as a card for the owner (a run, team or decision action always waits on a
                                 card), and writes the reply with it; prints the outcome. The same action for the
                                 same message is sent once
 

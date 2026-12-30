@@ -192,7 +192,11 @@
           "reviewer_context": "diff"
         }
       },
-      "teamConfigRevision": 1
+      "teamConfigRevision": 1,
+      "repository": {
+        "id": 900001,
+        "fullName": "acme/tc"
+      }
     }
   }
 }

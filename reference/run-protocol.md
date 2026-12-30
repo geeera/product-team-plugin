@@ -161,7 +161,7 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat files <message
   the same batch. The `clientKey` is the script's (`<job>:a<hash>` of the action and the message, not the reply), so
   a rerun is answered with the first row. The console caps it (3 per message, 5 per job) and decides: it runs at
   once when the message itself orders that kind (`executed`), else it is a card the owner confirms (`proposed`). An
-  identical open card is answered as `already-open`, with nothing written. Labels, tier, agents, decisions, closing
+  identical open card is answered as `already-open`, with nothing written. Labels, tier, agents, closing
   and every setting are never chat actions; the chat job is refused every other write (403 `chat-kind`).
 - **The team (slice 3).** `run.start`, `run.stop`, `team.pause` and `team.resume` name only `kind`, `authorised-by`
   and `reply:`; the target is empty and the binding is read from the console by `chat act` just before it posts
@@ -170,6 +170,13 @@ launch: Bash for exactly `chat unanswered|thread|progress`, `chat files <message
   `chat-binding-unknown`). These are always a card the owner confirms. What the team's state already rules out is
   refused locally in the console's own reasons; `chat-command-refused` reasons are put into words with the console's
   buttons. The thread marks the owner's own command words (`card.owner_command`, `lifted_pause`, `command_refused`).
+- **The owner's decision (slice 4).** `decision.approve`, `decision.reject` and `decision.done` name `item`, `version`,
+  `authorised-by`, `reply:` and, for an approve of a task with options, `choices: 1a 2b`. `chat act` reads the open
+  question (`askId`) and the option card's `revision` from `GET …/inbox` just before it posts, and refuses choices that
+  miss a question or name no option. Always a card, confirmed by the owner's tap or that kind's own word; a reject's
+  reason is the cited owner message, taken by the console (`decision-reason-invalid`: missing, too long, another task).
+  Releases, designs, money, access, legal, options in text that is not the owner's, and a plain approve of a security
+  task or release blocker stay the console's (`decision-console-only`). A console without these kinds refuses `kind`.
 - **Refusals.** A refused `chat act` wrote nothing, the reply neither: stderr says why and the PM tells the owner
   in one reply, offering, never choosing, another sprint, place or task. A lost answer is unknown: the same command
   may be resent (the console replays it). A console without chat actions (403 `owner-only` before slice 2a, 404,

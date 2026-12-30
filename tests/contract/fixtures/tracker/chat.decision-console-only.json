@@ -1,0 +1,38 @@
+{
+  "route": "POST /api/v1/projects/:slug/chat/actions",
+  "as": {
+    "kind": "job",
+    "role": "pm",
+    "items": [],
+    "jobKind": "chat"
+  },
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/projects/tc/chat/actions",
+    "body": {
+      "kind": "decision.approve",
+      "target": {
+        "item": 1
+      },
+      "binding": {
+        "version": 1,
+        "askId": null,
+        "revision": null
+      },
+      "authorisedBy": "{message}",
+      "clientKey": "action-0001",
+      "reply": "Confirm the purchase on the card."
+    }
+  },
+  "response": {
+    "status": 409,
+    "body": {
+      "type": "https://team-console/problems/decision-console-only",
+      "title": "Conflict",
+      "status": 409,
+      "instance": "request-id",
+      "detail": "The owner decides this in the console, not from the chat; nothing was written",
+      "reason": "sensitive"
+    }
+  }
+}

@@ -97,9 +97,16 @@ class ReadsTest(StepTestCase):
                 self.assertIn("(unexpected-answer): nothing was read", err)
 
     def test_an_unseen_character_in_a_branch_name_is_shown(self):
-        self.fake.on("GET", f"{P}/prs/57", (200, row(headRef="feature/tc-4\u200d12-x", baseRef="d\u202eev"), {}))
-        out = self.run_cli(pr, "view", "57")[1]
-        self.assertEqual((out["head"], out["base"]), ("feature/tc-4?12-x", "d?ev"))
+        for ch in "\u200d\u202e\u00a0\ufe0f\u034f\u180b\u115f\u3164\uffa0\U000e0100":
+            with self.subTest(ch=hex(ord(ch))):
+                self.fake.on("GET", f"{P}/prs/57", (200, row(headRef=f"feature/tc-4{ch}12-x", baseRef=f"d{ch}ev"), {}))
+                out = self.run_cli(pr, "view", "57")[1]
+                self.assertEqual((out["head"], out["base"]), ("feature/tc-4?12-x", "d?ev"))
+
+    def test_a_readable_branch_name_is_printed_as_it_is(self):
+        self.fake.on("GET", f"{P}/prs/57", (200, row(headRef="feature/tc-412-\u0437\u0430\u0434\u0430\u0447\u0430"), {}))
+        self.assertEqual(self.run_cli(pr, "view", "57")[1]["head"],
+                         "feature/tc-412-\u0437\u0430\u0434\u0430\u0447\u0430")
 
     def test_an_older_console_names_no_checks_and_no_mergeability(self):
         dto = gate_dto(passed=False, ci={"state": "fail"})

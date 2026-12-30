@@ -1157,9 +1157,15 @@ def _gate_text(value: Any) -> str:
     return transport.clip(_CONTROL.sub(" ", value), DETAIL_LIMIT)
 
 
+_HANGUL_FILLERS = "\u115f\u1160\u3164\uffa0"  # letters by category that show nothing
+
+
 def _branch_text(value: str) -> str:
-    """A branch name with every character that shows nothing as `?`, so it never reads as another name."""
-    return _gate_text("".join("?" if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch for ch in value))
+    """A branch name with every character that shows nothing by itself (spaces other than U+0020, controls, marks) as
+    `?`, so it never reads as another name."""
+    return _gate_text("".join(
+        ch if ch.isprintable() and unicodedata.category(ch) != "Mn" and ch not in _HANGUL_FILLERS else "?"
+        for ch in value))
 
 
 PULL_REQUEST_STATES = ("open", "closed", "merged")

@@ -204,9 +204,10 @@ TC_END_XXXXXXXXXXXXXXXXXXXX
 - The reply names the decision, the task key and title, and asks to check the card below. Never recommend an answer the
   owner did not ask about, never press, never call it decided. A doubt you have goes in one plain line.
 - `confirm_with: tap` → only the card's button confirms; `word` → the button or the word it names.
-- An approve or reject of a task about money, access, legal matters or a design goes to `CH act` as well: the console
-  answers `decision-console-only` → one `CH reply`: the owner decides this in the console, at the place stderr names.
-  Never try another kind, a note or another task for it.
+- **Money, access, secrets, legal matters, a design or a release** — judged by what the task and its question are
+  about, whatever its labels say → no `CH act`: one `CH reply` that the owner decides this in the console, with the
+  place from step 4's list. Not sure whether it is one → treat it as one. `decision-console-only` from the console
+  means the same, at the place stderr names. Never try another kind, a note or another task for it.
 - An approve of a task with no question releases it to the team, which takes it at a next run, never «сразу». To reject
   a task that asks nothing is to close it: step 4's list.
 

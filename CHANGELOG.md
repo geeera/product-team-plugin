@@ -6,6 +6,13 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+## 0.19.0
+
+In the console chat the PM makes a card for the owner's decision and opens the files the owner attaches, and a console
+`orchestrate` step reads pull requests from the console alone (team-console#1553, team-console#1555, team-console#1567).
+Decision cards need team-console#1738. Attached files need team-console#1753 and a runner release after 0.4.0; until then
+the PM says that it could not open the file. No migration.
+
 - **Clearer refusals of a chat decision (team-console#1748).** `chat act` tells the PM when a task's question came from
   the old tracker (`ask-imported`) or was not listed by the console (`decision-question-unread`), instead of "stale";
   a refusal reason the plugin does not know prints as `other`; the `pm-chat` skill has one path for a decision on

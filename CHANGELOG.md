@@ -6,6 +6,10 @@ first `slot-pm` of the day runs `vendor self-update` and opens a PR with the ent
 
 ## Unreleased
 
+- **Clearer refusals of a chat decision (team-console#1748).** `chat act` tells the PM when a task's question came from
+  the old tracker (`ask-imported`) or was not listed by the console (`decision-question-unread`), instead of "stale";
+  a refusal reason the plugin does not know prints as `other`; the `pm-chat` skill has one path for a decision that
+  stays in the console. Migration: none.
 - **The PM makes a card for the owner's decision (team-console#1553).** «Одобряю TC-12», «отклоняю TC-12: дорого» or
   «готово» in the chat becomes a card through `chat act` (`decision.approve`, `decision.reject`, `decision.done`), and the
   task changes only when the owner confirms it. An approve of a task with options carries `choices: 1a 2b`; a reject's
